@@ -1,0 +1,5 @@
+11afe769edf561e2aafc5123f9de56080329ed6f  docs(latex): audit native build, plugin permissions, SyncTeX and PDF integration
+0b715551d4db1ea03a66b22650868d16c79b9549  feat(latex): run approved sequential recipes in the native preview and retain good output
+093e4c6b348b74538e14ad6044ee3997a9fc0f2f  feat(latex): query SyncTeX asynchronously and map rotated pages to the native split view
+c7289b8d4eeee0f1ac7378ca531413bbeedf8761  feat(preview): scope display palettes, fit-page zoom and reload position to LaTeX
+7a52eb8251aead3e12a86092c257819f4475694a  feat(latex): resolve nested projects and verify permissions, plugin compatibility and preview isolation

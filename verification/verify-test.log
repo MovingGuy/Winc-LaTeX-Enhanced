@@ -1,0 +1,54 @@
+   Compiling winc-editor v0.0.0 (source/crates/winc-editor)
+   Compiling winc-app v0.0.0 (source/crates/winc-app)
+    Finished `test` profile [unoptimized] target(s) in 47.41s
+     Running unittests src/lib.rs (target/debug/deps/winc_app-f1b617fb9ff77ec5)
+
+running 7 tests
+test app::snapshot::preview::latex::latex_project_recipe_waits_for_approval_and_rechecks_changes ... ignored, Requires pdflatex and synctex
+test app::snapshot::preview::latex::latex_split_real_preview_and_inverse_click ... ignored, Requires pdflatex, synctex and the platform PDF backend
+test app::snapshot::settings::plugins::commands::latex_official_manifest_preserves_commands_and_texlab ... ignored, WINC_LATEX_PLUGIN points to the official plugins/latex folder
+test app::preview::pdf::tests::latex_fit_page_and_reset_do_not_change_the_regular_reader ... ok
+test app::preview::latex::tests::latex_project_with_sibling_directories_and_root_cycles ... ok
+test app::snapshot::settings::plugins::commands::latex_preview_shares_the_output_of_the_plugin ... ok
+test app::snapshot::preview::latex::latex_toolbar_selects_a_recipe_and_cancels_a_build ... ok
+
+test result: ok. 4 passed; 0 failed; 3 ignored; 0 measured; 943 filtered out; finished in 0.38s
+
+     Running unittests src/lib.rs (target/debug/deps/winc_config-4ff609aeb863d207)
+
+running 1 test
+test state::latex_recipe_is_scoped_to_project_and_survives_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 85 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/winc_editor-ab41f4b73aa67d62)
+
+running 10 tests
+test tools::latex::sync::tests::latex_sync_transforms_are_reversible ... ok
+test tools::latex::colors::tests::latex_tints_leave_alpha_and_figures_alone ... ok
+test tools::latex::recipe::tests::template_arguments_do_not_split_or_reexpand ... ok
+test tools::latex::sync::tests::latex_sync_multiple_results_and_windows_paths ... ok
+test tools::latex::tests::latex_error_log_maps_subfile_and_wrapped_line ... ok
+test tools::latex::colors::tests::latex_preview_accepts_hex_colors_and_bounds_brightness ... ok
+test tools::latex::recipe::tests::malformed_recipes_are_rejected ... ok
+test tools::latex::tests::the_root_is_the_document_that_includes_the_file ... ok
+test tools::latex::tests::latex_graph_follows_nested_inputs_without_looping ... ok
+test tools::latex::tests::jobs_write_into_the_output_directory ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 352 filtered out; finished in 0.01s
+
+     Running tests/latex.rs (target/debug/deps/latex-13d018cd9cbeb3a8)
+
+running 2 tests
+test real_latex_recipes_keep_last_good_pair ... ignored, Requires TeX Live with latexmk and three engines
+test real_latex_sync_round_trip ... ignored, Requires pdfLaTeX, SyncTeX and the platform PDF backend
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/winc_preview-d2294bbcd0e7cd70)
+
+running 1 test
+test latex::tests::deep_nesting_and_unclosed_input_do_not_panic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.00s
+

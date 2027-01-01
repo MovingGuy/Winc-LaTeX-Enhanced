@@ -1,0 +1,24 @@
+
+running 19 tests
+test tools::shell::environment::tests::fnm_path_respects_fnm_dir_order_and_deduplicates ... ok
+test tools::shell::environment::tests::only_what_is_between_the_markers_counts ... ok
+test tools::shell::process::tests::background_output_is_bounded_only_when_all_of_it_is_kept ... ok
+test tools::shell::process::tests::cancellation_ends_a_drain_even_if_its_output_stays_open ... ok
+test tools::shell::process::tests::cancelling_shared_streams_stops_each_remaining_process ... ok
+test tools::shell::process::tests::dropping_a_stream_stops_descendants_after_the_launcher_exits ... ok
+test tools::shell::process::tests::exit_keeps_the_group_owned_until_pipes_have_drained ... ok
+test tools::shell::process::tests::large_input_and_output_do_not_deadlock ... ok
+test tools::shell::environment::tests::a_fake_login_shell_is_asked_and_waited_for ... ok
+test tools::shell::process::tests::remote_questions_are_answered_by_the_local_askpass_program ... ok
+test tools::shell::process::tests::runaway_output_is_cut_off ... ok
+test tools::shell::process::tests::stream_timeout_includes_waiting_after_stdout_closes ... ok
+test tools::shell::process::tests::timeouts_kill_the_whole_group ... ok
+test tools::shell::tests::an_unavailable_rustup_component_can_be_installed_but_other_version_failures_cannot ... ok
+test tools::shell::tests::lsp_command_validation_only_reads_the_text ... ok
+test tools::shell::tests::lsp_commands_use_formatter_environment_and_override_arguments ... ok
+test tools::shell::tests::relative_path_directories_are_ignored ... ok
+test tools::shell::tests::windows_plugin_path_lookup_uses_only_the_effective_file_name ... ok
+test tools::shell::process::tests::output_held_by_an_escaped_process_times_out_and_forgets_the_pid ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 343 filtered out; finished in 1.40s
+

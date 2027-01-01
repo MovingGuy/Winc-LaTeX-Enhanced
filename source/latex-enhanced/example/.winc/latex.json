@@ -1,0 +1,30 @@
+{
+  "outDir": "build",
+  "autoBuild": true,
+  "preview": {
+    "scheme": "custom",
+    "background": "#F7F0DC",
+    "foreground": "#45372E",
+    "preserveColors": true,
+    "brightness": 100,
+    "invert": false
+  },
+  "tools": [
+    {
+      "name": "pdf-pass",
+      "command": "pdflatex",
+      "args": [
+        "-interaction=nonstopmode",
+        "-file-line-error",
+        "-no-shell-escape",
+        "-synctex=1",
+        "-output-directory=%OUTDIR%",
+        "%DOC%"
+      ]
+    }
+  ],
+  "recipes": [
+    { "name": "Two passes", "tools": ["pdf-pass", "pdfLaTeX"] },
+    { "name": "XeLaTeX x2", "tools": ["XeLaTeX", "XeLaTeX"] }
+  ]
+}

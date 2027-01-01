@@ -1,0 +1,4 @@
+   Compiling winc-editor v0.0.0 (source/crates/winc-editor)
+   Compiling winc-app v0.0.0 (source/crates/winc-app)
+   Compiling winc v0.0.0 (source/crates/winc)
+    Finished `dev` profile [unoptimized] target(s) in 38.81s

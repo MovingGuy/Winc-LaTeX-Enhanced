@@ -1,0 +1,12 @@
+# Build outputs
+/source/target/
+/target/
+
+# Large binaries are distributed through GitHub Releases, not Git
+/linux-x86_64/
+
+# Local release staging
+/release-assets/
+
+# OS files
+.DS_Store

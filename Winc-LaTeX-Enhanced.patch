@@ -1,0 +1,4375 @@
+From 11afe769edf561e2aafc5123f9de56080329ed6f Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Tue, 29 Dec 2026 22:38:53 -0800
+Subject: [PATCH 1/5] docs(latex): audit native build, plugin permissions,
+ SyncTeX and PDF integration
+
+---
+ latex-enhanced/AUDIT.md | 38 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+ create mode 100644 latex-enhanced/AUDIT.md
+
+diff --git a/latex-enhanced/AUDIT.md b/latex-enhanced/AUDIT.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..55b313e2e8c43e1adc698f82eae40ebfbc072e83
+--- /dev/null
++++ b/latex-enhanced/AUDIT.md
+@@ -0,0 +1,38 @@
++# Winc LaTeX Enhanced · 阶段一审查
++
++以下是改动前基线，在 2026-12-29（美国太平洋时间）抓取。范围覆盖编辑器到外部进程和渲染器的调用链、插件清单与授权、状态及测试入口。没有修改参考项目，也未检查用户本机的安装目录。
++
++| 仓库 | 提交 |
++|---|---|
++| [Winc](https://github.com/DEEIX-AI/winc) dev，VERSION 0.4.0 | 7a1504cc5889ed073f94dbcb3edd17fbac2dbf90 |
++| [winc-plugins](https://github.com/DEEIX-AI/winc-plugins) | cc47daae3ec2344517cf4ce97934c811df752efd |
++| [LaTeX Workshop](https://github.com/James-Yu/LaTeX-Workshop) | ce1e0bba68ddc8d01659cf5f6968b8c74e636a36 |
++| [Workshop Wiki](https://github.com/James-Yu/LaTeX-Workshop/wiki) | 8fce5260f8112670241cbbdb70480be040c87e3f |
++
++## 可复用的实际入口与差距
++
++下表的 Winc 路径以 crates/ 为根。A 表示 winc-app/src，E 表示 winc-editor/src，P 表示 winc-preview/src，C 表示 winc-config/src。
++
++| 入口 | 审查结果和后续用途 |
++|---|---|
++| winc-plugins 仓库的 plugins/latex/plugin.json、README.zh-CN.md | winc.latex 1.3.0，manifestVersion 1，declarative。process 权限仅 latexmk、texlab、brew、cargo。engine、outdir、auxdir 三项设置。build-pdf 保存全部后后台直接运行并打开输出，watch 使用终端 -pvc，clean 使用 -c。已有 -synctex=1、problemPatterns.build、TexLab 语言服务及根标记。插件命令以目标文件为准。 |
++| C/plugin/{command,permissions,main}.rs，A/app/plugins/code/messages.rs | permits_direct 检查直接进程。代码插件可贡献自己的 Page，Preview 只有 languages 与 patterns 匹配。协议没有向内置 PDF 注入渲染步骤、读取其布局并控制滚动的接口。只替换 manifest 无法完成需求。 |
++| A/app/terminal/run.rs、run/plugin.rs、A/app/plugins/{background,running}.rs，C/run.rs、state.rs | prepare_plugin_run 展开设置及目标，RunEntry 追踪命令。resolve_run_plan 可按 Sequence 展开依赖。项目运行配置经 RunConfig::approval 和 State::command_approved 等按内容授权。普通运行配置 command 支持 shell，增强配方须走独立 argv 的 Job。 |
++| A/app/preview/latex/plugin.rs | builds_pdf 只认特定后台 latexmk 命令。latex_shared 取输出、目录、参数，latex_plugin_busy 跟踪终端和后台任务。plugin_ran、latex_output_changed 在监视期间读产物，避免再次构建。 |
++| A/app/preview/latex.rs、images.rs，A/app/workspace/{files/save,background_save}.rs | LatexBuilds 按文档维护序号、Cancel、刷新标记。advance_latex、latex_saved、build_latex 与 poll_latex 在预览打开时工作。spawn_blocking、mpsc、UserEvent::Latex 分离 UI 和编译。BUILDING 以输出目录串行。项目 latexmkrc 按目录和内容确认。需要可选配方、持久选择、手动取消、连续保存合并。 |
++| E/tools/latex.rs、E/tools/shell.rs、E/tools/shell/process.rs | find、job、compile、problems、read_output 已有引擎、进度、日志和错误行。Shell::command 构造进程，process::run_watched 有超时、输出上限、进程组取消。compile 的成功或新鲜度判断可能接受非零退出产生的 PDF，配方应隔离中间输出。 |
++| E/tools/latex.rs、A/app/preview/latex.rs | magic 读前 20 行，root_of 识别主文件和直接 input、include、subfile。candidates 查同目录及上级。缺嵌套引用和循环处理。show_source_line 用 open_path_then、line_col_to_pos、scroll_to_line、select。 |
++| P/synctex.rs，A/app/input/mouse/{target,click}.rs | 原生解析 .synctex.gz，有 forward 和 inverse。sync_latex_pdf 以分栏源视口首行定位。latex_source_at 接收修饰键点击。缺按光标行列显式查询、CLI、区域高亮和旋转逆变换。 |
++| P/pdf.rs、P/pdf/{win,mac,poppler,objects,outline}.rs | Windows.Data.Pdf、CoreGraphics、pdfinfo/pdftoppm。PageSize 为旋转后 1/72 英寸点，未保留角度。outline 的 page_numbers 按页树继承 Rotate，适合提取角度。 |
++| A/app/preview/pdf.rs、pdf/tools.rs，A/view/preview/{pdf,latex}.rs | page_rects 排逻辑像素，page_at 去正文原点、加双轴滚动再转比例。Frame::scale 到物理像素。现有 PdfTool、zoom_pdf、缩略图、百分比、适宽、深色主题转换和渲染队列。reopen/opened 用 Place 保存页与页内比例。需补适页、独立配色、重编译时避免自动对齐覆盖阅读位置。 |
++
++## 参考设计与拟修改文件
++
++Workshop 的 package.json 中 tools、recipes、recipe.default、outDir 和 autoBuild 对照 src/compile/{build,recipe,plan,step,executor}.ts 及 src/compile/README.md。按名字选工具、重复步骤、逐步检查退出状态。src/core/root.ts、src/locate/synctex.ts 和 viewer/components/synctex.ts 用于核对主文件、行列、页码、矩形和点击转换。另读 viewer/README.md、[Compile](https://github.com/James-Yu/LaTeX-Workshop/wiki/Compile) 和 [View](https://github.com/James-Yu/LaTeX-Workshop/wiki/View)。只参考行为。保留原 Winc GPL-3.0-or-later、LICENSE 和 NOTICE，未移植 Workshop 或官方插件的 MIT 源码。
++
++1. 配方改 E/tools/latex.rs 及子模块、C/state.rs、A/app/preview/latex.rs、A/view/preview/latex.rs、A/app/input/context_menu 下菜单和 winc-i18n/locales。新项目配置与插件设置分离。默认沿用原插件共享机制。
++2. 定位改 E/tools/latex 下 CLI、P/pdf/outline.rs、P/pdf.rs、A/app/preview/{latex,pdf}.rs 与 A/view/preview/pdf.rs。显式定位用 CLI，保留连续滚动原生快路径。
++3. 配色与适页改 A/app/preview/pdf.rs 及子模块、A/view/preview/pdf.rs、LaTeX 菜单和状态。普通 PDF 和 PPTX 走原路径。
++4. 多文件改 E/tools/latex.rs、A/app/preview/latex.rs 及相关测试。沿用插件 TexLab 配置。补项目样例、安装、测试及开发说明。无需新 crate 或新的 GUI 运行时。
++
++验收基线以 rust-toolchain.toml 中的 1.99.1 和 Cargo.lock 为准。先检查 winc 并运行配置、编辑、预览和应用层 LaTeX 测试，再开始功能提交。
+-- 
+2.56.1
+
+
+From 0b715551d4db1ea03a66b22650868d16c79b9549 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Tue, 29 Dec 2026 22:51:22 -0800
+Subject: [PATCH 2/5] feat(latex): run approved sequential recipes in the
+ native preview and retain good output
+
+---
+ .../src/app/input/context_menu/checks.rs      |   5 +
+ .../src/app/input/context_menu/labels.rs      |   3 +
+ .../src/app/input/context_menu/present.rs     |  13 +-
+ .../src/app/input/context_menu/run.rs         |  22 +-
+ .../src/app/input/context_menu/target.rs      |   5 +-
+ crates/winc-app/src/app/preview/latex.rs      | 125 ++++-
+ .../winc-app/src/app/preview/latex/recipes.rs | 100 ++++
+ crates/winc-app/src/app/snapshot/preview.rs   |   1 +
+ .../src/app/snapshot/preview/latex.rs         |  29 ++
+ crates/winc-app/src/view/preview/latex.rs     |  15 +-
+ crates/winc-config/src/state.rs               |  57 +++
+ crates/winc-editor/src/tools/latex.rs         |  49 +-
+ crates/winc-editor/src/tools/latex/recipe.rs  | 478 ++++++++++++++++++
+ crates/winc-editor/tests/latex.rs             |  72 +++
+ crates/winc-i18n/locales/en-US/preview.ftl    |   3 +
+ crates/winc-i18n/locales/zh-CN/preview.ftl    |   3 +
+ latex-enhanced/RECIPES.md                     |  32 ++
+ latex-enhanced/example/.winc/latex.json       |  22 +
+ 18 files changed, 987 insertions(+), 47 deletions(-)
+ create mode 100644 crates/winc-app/src/app/preview/latex/recipes.rs
+ create mode 100644 crates/winc-app/src/app/snapshot/preview/latex.rs
+ create mode 100644 crates/winc-editor/src/tools/latex/recipe.rs
+ create mode 100644 crates/winc-editor/tests/latex.rs
+ create mode 100644 latex-enhanced/RECIPES.md
+ create mode 100644 latex-enhanced/example/.winc/latex.json
+
+diff --git a/crates/winc-app/src/app/input/context_menu/checks.rs b/crates/winc-app/src/app/input/context_menu/checks.rs
+index adba923239d4df74280e63af57360ad536e9e0b7..a90dcb8c0c00d384dd8baaddc4b4bc3344939471 100644
+--- a/crates/winc-app/src/app/input/context_menu/checks.rs
++++ b/crates/winc-app/src/app/input/context_menu/checks.rs
+@@ -22,6 +22,11 @@ impl App {
+     /// 格式化工具菜单中当前使用的那一项打勾。窗口内的菜单据此决定是否留出打勾的一列。
+     pub(in crate::app) fn menu_check(&self, command: MenuCommand) -> Option<bool> {
+         let target = self.overlays.context_menu.as_ref().map(|menu| &menu.target);
++        if let (Some(MenuTarget::LatexProblems(_, actions)), MenuCommand::PageOption(i)) =
++            (target, command)
++        {
++            return actions.get(i).and_then(|a| self.latex_action_checked(a));
++        }
+         if let Some(MenuTarget::DebugLanguage(id)) = target {
+             let selected = self.config.debug_languages.get(*id).map(String::as_str);
+             return match command {
+diff --git a/crates/winc-app/src/app/input/context_menu/labels.rs b/crates/winc-app/src/app/input/context_menu/labels.rs
+index 2f5124a2965a9848166992a3708906a82f698675..5bf7f8d058d0d0193eb45b8b51ee2c5119d493bc 100644
+--- a/crates/winc-app/src/app/input/context_menu/labels.rs
++++ b/crates/winc-app/src/app/input/context_menu/labels.rs
+@@ -28,6 +28,9 @@ impl App {
+             MenuCommand::PageOption(i) => {
+                 let target = self.overlays.context_menu.as_ref().map(|menu| &menu.target);
+                 match target {
++                    Some(MenuTarget::LatexProblems(_, actions)) => {
++                        MenuLabel::plain(actions.get(i).map_or("", |a| a.label()))
++                    }
+                     Some(MenuTarget::PreviewProviders(_, options, _)) => {
+                         MenuLabel::plain(options.get(i).map_or("", |(_, s)| s.as_str()))
+                     }
+diff --git a/crates/winc-app/src/app/input/context_menu/present.rs b/crates/winc-app/src/app/input/context_menu/present.rs
+index f18e8227908f06d643818b2d1f6a51a109b35103..7fb737456f0f11262e218eb5b6f83ca102291f03 100644
+--- a/crates/winc-app/src/app/input/context_menu/present.rs
++++ b/crates/winc-app/src/app/input/context_menu/present.rs
+@@ -918,13 +918,18 @@ impl App {
+             MenuTarget::Lsp(id) => self.lsp_menu(*id, true),
+             MenuTarget::LspProblems => self.lsp_problem_menu(),
+             MenuTarget::LspActions => self.lsp_action_menu(),
+-            MenuTarget::LatexProblems => {
++            MenuTarget::LatexProblems(_, actions) => {
+                 let rc = [
+                     MenuEntry::Separator,
+                     MenuEntry::Item(MenuCommand::LatexRunRc, true),
+                 ];
+-                (0..self.latex_problem_count())
+-                    .map(|i| MenuEntry::Item(MenuCommand::LatexProblem(i), true))
++                targets::page_options(actions.len())
++                    .into_iter()
++                    .chain((self.latex_problem_count() > 0).then_some(MenuEntry::Separator))
++                    .chain(
++                        (0..self.latex_problem_count())
++                            .map(|i| MenuEntry::Item(MenuCommand::LatexProblem(i), true)),
++                    )
+                     .chain(rc.into_iter().filter(|_| self.latex_rc_skipped()))
+                     .collect()
+             }
+@@ -1269,7 +1274,7 @@ impl App {
+             MenuTarget::CommitButton
+                 | MenuTarget::TabList
+                 | MenuTarget::TerminalMore(..)
+-                | MenuTarget::LatexProblems
++                | MenuTarget::LatexProblems(..)
+                 | MenuTarget::Locale
+                 | MenuTarget::NamedTheme(_)
+                 | MenuTarget::Whitespace
+diff --git a/crates/winc-app/src/app/input/context_menu/run.rs b/crates/winc-app/src/app/input/context_menu/run.rs
+index 57767cd34b2d48eb7677655f23062cbf55901bef..85d2b1e124103b2b23f98990a6a0da62b2fe91bd 100644
+--- a/crates/winc-app/src/app/input/context_menu/run.rs
++++ b/crates/winc-app/src/app/input/context_menu/run.rs
+@@ -859,12 +859,22 @@ impl App {
+                     self.show_lsp_problem(i);
+                 }
+             }
+-            MenuTarget::LatexProblems => match command {
+-                MenuCommand::LatexProblem(i) => self.show_latex_problem(i),
+-                MenuCommand::LatexRunRc => self.ask_skipped_latex_rc(),
+-                _ => {}
+-            },
+-            MenuTarget::InstallPlugin
++            MenuTarget::LatexProblems(doc, actions)
++                if self.editor.active().is_some_and(|d| d.id == doc) =>
++            {
++                match command {
++                    MenuCommand::PageOption(i) => {
++                        if let Some(action) = actions.get(i) {
++                            self.latex_action(action)
++                        }
++                    }
++                    MenuCommand::LatexProblem(i) => self.show_latex_problem(i),
++                    MenuCommand::LatexRunRc => self.ask_skipped_latex_rc(),
++                    _ => {}
++                }
++            }
++            MenuTarget::LatexProblems(..)
++            | MenuTarget::InstallPlugin
+             | MenuTarget::PluginCategory
+             | MenuTarget::Plugin(_)
+             | MenuTarget::CommunityPlugin(_)
+diff --git a/crates/winc-app/src/app/input/context_menu/target.rs b/crates/winc-app/src/app/input/context_menu/target.rs
+index 71adf7256c7ebb657315c8c4ae7c7988a4a58976..7374fdebf7631fe6f3fce9b0792250165ba88da3 100644
+--- a/crates/winc-app/src/app/input/context_menu/target.rs
++++ b/crates/winc-app/src/app/input/context_menu/target.rs
+@@ -226,7 +226,10 @@ pub enum MenuTarget {
+     /// 搜索历史菜单对应的查询框和打开菜单时的条目，最新的在前。
+     SearchHistory(SearchHistorySource, std::sync::Arc<[String]>),
+     /// LaTeX 预览右上角的错误数弹出的错误列表。
+-    LatexProblems,
++    LatexProblems(
++        DocumentId,
++        std::sync::Arc<[crate::app::preview::latex::LatexAction]>,
++    ),
+     /// 状态栏中的语言服务器菜单。
+     Lsp(DocumentId),
+     /// 按文件分组的语言服务器问题列表。
+diff --git a/crates/winc-app/src/app/preview/latex.rs b/crates/winc-app/src/app/preview/latex.rs
+index f29e0e5b6a96b35f748eddb6a9c6066774a73c15..bea0eddb631fca86bac7d9150429028c816464ef 100644
+--- a/crates/winc-app/src/app/preview/latex.rs
++++ b/crates/winc-app/src/app/preview/latex.rs
+@@ -16,6 +16,9 @@ use crate::app::input::context_menu::{MenuLabel, MenuTarget};
+ use crate::app::{App, UserEvent};
+ 
+ mod focus;
++mod recipes;
++pub(crate) use recipes::LatexAction;
++use winc_editor::latex::recipe::Recipes;
+ mod plugin;
+ 
+ pub(crate) use focus::paragraph_lines;
+@@ -100,6 +103,7 @@ enum Refresh {
+ /// 一个文档的编译。
+ #[derive(Default)]
+ struct Build {
++    recipes: Recipes,
+     /// 正在进行的编译的序号和取消标记，以及它进行到哪一步。
+     running: Option<(u64, Cancel)>,
+     progress: Option<Progress>,
+@@ -137,6 +141,9 @@ enum Done {
+ 
+ /// 后台完成的一次编译。
+ struct Built {
++    recipes: Recipes,
++    error: Option<String>,
++    confirm: Option<ProjectRcFile>,
+     doc: DocumentId,
+     serial: u64,
+     /// 用的程序，和开始编译时设置改过几次。
+@@ -206,17 +213,14 @@ impl App {
+         let builds = &mut self.preview.latex.builds;
+         let root = builds.get(&id).and_then(|build| build.root.clone());
+         for build in builds.values_mut() {
+-            if root.is_none() || build.root == root {
++            if build.recipes.auto_build != Some(false) && (root.is_none() || build.root == root) {
+                 build.refresh = Some(Refresh::Source);
+             }
+         }
+         if let Some((active, _)) = self.latex_doc()
+-            && self
+-                .preview
+-                .latex
+-                .builds
+-                .get(&active)
+-                .is_some_and(|build| build.refresh == Some(Refresh::Source))
++            && self.preview.latex.builds.get(&active).is_some_and(|build| {
++                build.refresh == Some(Refresh::Source) && build.running.is_none()
++            })
+             && self.editor.active().map(|d| d.preview_mode()) != Some(PreviewMode::Source)
+         {
+             self.build_latex(active);
+@@ -235,6 +239,11 @@ impl App {
+         let setting = self.config.latex_path.clone();
+         let folder = self.editor.root().map(Path::to_path_buf);
+         let cache = self.latex_cache();
++        let project = folder
++            .clone()
++            .or_else(|| path.parent().map(Path::to_owned))
++            .unwrap_or_default();
++        let recipe = self.state.latex_recipe(&project).map(str::to_owned);
+         let proxy = self.link.proxy.clone();
+         // 还不知道主文件时先当作就是这个文件。
+         let root = self
+@@ -294,9 +303,15 @@ impl App {
+             let tool =
+                 (!follow).then(|| tool.map_or_else(|| latex::find(&shell, setting.as_deref()), Ok));
+             let mut redirect = None;
++            let mut confirm = None;
++            let mut error = None;
++            let recipes = Recipes::read(&project).unwrap_or_else(|e| {
++                error = Some(e);
++                Recipes::default()
++            });
+             let result = match (shared, &tool) {
+                 (Some(shared), _) if read => Some(read_shared(shared.job)),
+-                (None, Some(Err(_))) => None,
++                (None, Some(Err(_))) if recipe.is_none() => None,
+                 (shared, tool) => {
+                     let text = rope.to_string();
+                     let root = latex::root_of(&path, &text, &[]).or_else(|| {
+@@ -308,6 +323,47 @@ impl App {
+                             redirect = Some(root);
+                             return None;
+                         }
++                        if let Some(name) = recipe
++                            && !follow
++                        {
++                            if error.is_some() {
++                                return None;
++                            }
++                            let default_out = shared
++                                .as_ref()
++                                .and_then(|s| s.job.pdf.parent())
++                                .map(Path::to_owned)
++                                .unwrap_or_else(|| latex::out_dir(&cache, &root));
++                            let plan = match recipes.plan(&shell, &root, &default_out, &name) {
++                                Ok(plan) => plan,
++                                Err(e) => {
++                                    error = Some(e);
++                                    return None;
++                                }
++                            };
++                            if let Some(token) = plan.approval() {
++                                let key = project.join(".winc/latex.json");
++                                if !approved.iter().any(|(p, c)| p == &key && c == &token) {
++                                    confirm = Some((key, token));
++                                    error = Some(t!("latex-recipe-confirm").to_owned());
++                                    return None;
++                                }
++                            }
++                            let turn = build_lock(&plan.out);
++                            let _turn = turn
++                                .lock()
++                                .unwrap_or_else(std::sync::PoisonError::into_inner);
++                            if cancel.is_cancelled() {
++                                return None;
++                            }
++                            return match plan.run(&shell, &cancel, progress) {
++                                Ok(result) => result.map(|(j, c)| (j, c, None)),
++                                Err(e) => {
++                                    error = Some(e);
++                                    None
++                                }
++                            };
++                        }
+                         compile(
+                             &shell,
+                             tool.as_ref().and_then(|t| t.as_ref().ok()),
+@@ -321,6 +377,9 @@ impl App {
+                 }
+             };
+             let mut built = Built {
++                recipes,
++                error,
++                confirm,
+                 doc: id,
+                 serial,
+                 tool,
+@@ -407,6 +466,7 @@ impl App {
+         let latex = &mut self.preview.latex;
+         let mut changed = false;
+         let mut ask = None;
++        let mut confirm = None;
+         while let Ok(done) = latex.receiver.try_recv() {
+             let built = match done {
+                 Done::Found(generation, found) => {
+@@ -450,6 +510,13 @@ impl App {
+                 continue;
+             }
+             build.done = true;
++            build.recipes = built.recipes;
++            if let Some(pair) = built.confirm
++                && !latex.asked.contains(&pair)
++            {
++                latex.asked.push(pair.clone());
++                confirm = Some((built.doc, pair));
++            }
+             build.skipped_rc = built.unread_rc;
+             if let Some(rc) = &build.skipped_rc
+                 && !latex.asked.contains(rc)
+@@ -460,7 +527,7 @@ impl App {
+             let Some((job, compiled)) = built.output else {
+                 // 没有 TeX 或主文件时不提示。
+                 build.problems.clear();
+-                build.failure = None;
++                build.failure = built.error;
+                 continue;
+             };
+             if compiled.pdf {
+@@ -469,12 +536,23 @@ impl App {
+             }
+             build.root = Some(job.root);
+             build.problems = compiled.problems;
+-            build.failure = compiled.failure;
++            build.failure = compiled.failure.or(built.error);
+             build.next = 0;
+         }
+         if changed {
+             self.request_redraw();
+         }
++        if let Some((doc, (key, token))) = confirm {
++            let detail = format!("{}\n{}", key.display(), token);
++            self.show_confirm(
++                t!("latex-recipe-confirm"),
++                &detail,
++                t!("latex-rc-confirm-button"),
++                move |ok| {
++                    ok.then(|| UserEvent::LatexRc(Box::new((doc, key.clone(), token.clone()))))
++                },
++            );
++        }
+         if let Some((doc, (dir, text))) = ask {
+             self.ask_latex_rc(doc, dir, text);
+         }
+@@ -633,15 +711,15 @@ impl App {
+ 
+     /// 在编译状态下方列出各处错误；没有错误而有没运行的 `latexmkrc` 时直接询问要不要运行。
+     pub(in crate::app) fn open_latex_problems(&mut self) {
+-        if self.latex_problem_count() == 0 {
+-            if self.latex_rc_skipped() {
+-                self.ask_skipped_latex_rc();
+-            }
++        let Some((id, _)) = self.latex_doc() else {
+             return;
+-        }
++        };
+         let bar = self.hits.latex_status;
+         let at = (bar.right(), bar.bottom() + 4.0);
+-        self.open_context_menu(MenuTarget::LatexProblems, at);
++        self.open_context_menu(
++            MenuTarget::LatexProblems(id, self.latex_actions().into()),
++            at,
++        );
+     }
+ 
+     /// 打开第 `i` 个错误所在的文件，跳到那一行。
+@@ -832,6 +910,14 @@ impl App {
+ /// 各个产物目录的锁，同一目录的编译依次进行。
+ static BUILDING: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = LazyLock::new(Mutex::default);
+ 
++fn build_lock(out: &Path) -> Arc<Mutex<()>> {
++    let mut locks = BUILDING
++        .lock()
++        .unwrap_or_else(std::sync::PoisonError::into_inner);
++    locks.retain(|_, v| Arc::strong_count(v) > 1);
++    Arc::clone(locks.entry(out.to_path_buf()).or_default())
++}
++
+ /// 编译主文件；没有可用的编译程序或被取消时为 `None`。
+ ///
+ /// `shared` 是插件的编译命令，它写出过同一个主文件的 PDF 时用它代替 `tool`。
+@@ -862,12 +948,7 @@ fn compile(
+         Some(dir) => dir.to_path_buf(),
+         None => latex::out_dir(cache, root),
+     };
+-    let turn = {
+-        let mut building = BUILDING
+-            .lock()
+-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+-        Arc::clone(building.entry(out.clone()).or_default())
+-    };
++    let turn = build_lock(&out);
+     let _turn = turn
+         .lock()
+         .unwrap_or_else(std::sync::PoisonError::into_inner);
+diff --git a/crates/winc-app/src/app/preview/latex/recipes.rs b/crates/winc-app/src/app/preview/latex/recipes.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..0b37c31c5ebd08a0b47cc12877c1a7c02f2a556d
+--- /dev/null
++++ b/crates/winc-app/src/app/preview/latex/recipes.rs
+@@ -0,0 +1,100 @@
++//! 预览工具栏的可用操作。菜单持有打开时的配方，后台刷新不会改变选中项的含义。
++use super::*;
++
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub(crate) enum LatexAction {
++    Build,
++    Cancel,
++    Recipe(Option<String>),
++}
++impl LatexAction {
++    pub(in crate::app) fn label(&self) -> &str {
++        match self {
++            Self::Build => t!("latex-recipe-build"),
++            Self::Cancel => t!("latex-recipe-cancel"),
++            Self::Recipe(name) => name.as_deref().unwrap_or("Winc"),
++        }
++    }
++}
++impl App {
++    fn latex_project(&self) -> Option<&Path> {
++        let (_, path) = self.latex_doc()?;
++        self.editor.root().or_else(|| path.parent())
++    }
++    pub(crate) fn latex_toolbar(&self) -> Option<(String, bool)> {
++        let name = self
++            .state
++            .latex_recipe(self.latex_project()?)
++            .unwrap_or("Winc");
++        let (status, error) = self.latex_status().unwrap_or_default();
++        Some((
++            if status.is_empty() {
++                format!("{name}  ▾")
++            } else {
++                format!("{name}  ·  {status}  ▾")
++            },
++            error,
++        ))
++    }
++    pub(super) fn latex_actions(&self) -> Vec<LatexAction> {
++        let mut actions = Vec::new();
++        let Some((id, _)) = self.latex_doc() else {
++            return actions;
++        };
++        let build = self.preview.latex.builds.get(&id);
++        actions.push(if build.is_some_and(|b| b.running.is_some()) {
++            LatexAction::Cancel
++        } else {
++            LatexAction::Build
++        });
++        actions.push(LatexAction::Recipe(None));
++        let default = Recipes::default();
++        let config = build.map_or(&default, |b| &b.recipes);
++        actions.extend(config.names().map(|s| LatexAction::Recipe(Some(s.into()))));
++        actions
++    }
++    pub(in crate::app) fn latex_action_checked(&self, action: &LatexAction) -> Option<bool> {
++        match action {
++            LatexAction::Recipe(name) => {
++                Some(self.state.latex_recipe(self.latex_project()?) == name.as_deref())
++            }
++            _ => None,
++        }
++    }
++    pub(in crate::app) fn latex_action(&mut self, action: &LatexAction) {
++        let Some((id, _)) = self.latex_doc() else {
++            return;
++        };
++        match action {
++            LatexAction::Cancel => {
++                if let Some(build) = self.preview.latex.builds.get_mut(&id) {
++                    if let Some((_, cancel)) = build.running.take() {
++                        cancel.cancel();
++                    }
++                    build.done = true;
++                    build.refresh = None;
++                    build.progress = None;
++                }
++                self.request_redraw();
++                return;
++            }
++            LatexAction::Recipe(name) => {
++                let Some(project) = self.latex_project().map(Path::to_owned) else {
++                    return;
++                };
++                let name = name.clone();
++                self.update_state(move |state| state.set_latex_recipe(&project, name.as_deref()));
++            }
++            LatexAction::Build => {}
++        }
++        if let Some(build) = self.preview.latex.builds.get_mut(&id) {
++            build.refresh = Some(Refresh::Source);
++        }
++        self.preview
++            .latex
++            .asked
++            .retain(|(key, _)| !key.ends_with(".winc/latex.json"));
++        self.build_latex(id);
++        self.request_redraw();
++    }
++}
+diff --git a/crates/winc-app/src/app/snapshot/preview.rs b/crates/winc-app/src/app/snapshot/preview.rs
+index 8b367b3e56110a24aa7352ef9ed51db930c436b2..52f8456da227d189332499dae545318455b4d59b 100644
+--- a/crates/winc-app/src/app/snapshot/preview.rs
++++ b/crates/winc-app/src/app/snapshot/preview.rs
+@@ -8,6 +8,7 @@ use super::*;
+ mod block_menu;
+ mod drag;
+ mod drag_drop;
++mod latex;
+ mod live;
+ mod markdown;
+ mod options;
+diff --git a/crates/winc-app/src/app/snapshot/preview/latex.rs b/crates/winc-app/src/app/snapshot/preview/latex.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8e4709879ea362253b903bf23d7a8363d71d74b
+--- /dev/null
++++ b/crates/winc-app/src/app/snapshot/preview/latex.rs
+@@ -0,0 +1,29 @@
++//! 分栏 LaTeX 的离屏交互。
++use super::*;
++use crate::app::input::context_menu::MenuCommand;
++use crate::app::preview::latex::LatexAction;
++
++#[test]
++fn latex_toolbar_selects_a_recipe_and_cancels_a_build() {
++    let dir = sample_folder("latex-recipes");
++    let file = dir.join("main.tex");
++    std::fs::write(&file, "\\documentclass{article}\n").unwrap();
++    let mut app = app_with(&file, false);
++    app.format.formatter = winc_editor::format::Formatter::with_vars(vec![]);
++    app.set_preview_mode(PreviewMode::Split);
++    paint(&mut app);
++    let bar = app.hits.latex_status;
++    assert!(bar.w > 1.0);
++    click(&mut app, (bar.x + 5.0, bar.y + 5.0));
++    let Some(MenuTarget::LatexProblems(_, items)) =
++        app.overlays.context_menu.as_ref().map(|m| &m.target)
++    else {
++        panic!("no menu")
++    };
++    let i = items.iter().position(|a| a.label() == "XeLaTeX").unwrap();
++    app.run_menu_command(MenuCommand::PageOption(i));
++    assert_eq!(app.state.latex_recipe(&dir), Some("XeLaTeX"));
++    app.latex_action(&LatexAction::Cancel);
++    assert!(!app.latex_waiting());
++    let _ = std::fs::remove_dir_all(dir);
++}
+diff --git a/crates/winc-app/src/view/preview/latex.rs b/crates/winc-app/src/view/preview/latex.rs
+index 6394b3551cc08f921c282a31dcec9a6cc12b2f9f..45489cf17c27850cb1eab657f9763baa84ac288f 100644
+--- a/crates/winc-app/src/view/preview/latex.rs
++++ b/crates/winc-app/src/view/preview/latex.rs
+@@ -23,6 +23,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
+             .latex_status()
+             .map_or_else(String::new, |(text, _)| text);
+         crate::view::editor::draw_waiting(app, frame, area, &message);
++        draw_status(app, frame, area);
+         return;
+     } else {
+         super::markdown::draw(app, frame, area);
+@@ -33,24 +34,24 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
+ /// 在右上角画编译状态。
+ fn draw_status(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
+     app.hits.latex_status = Rect::default();
+-    let Some((text, error)) = app.latex_status() else {
++    let Some((text, error)) = app.latex_toolbar() else {
+         app.hide_latex_status();
+         return;
+     };
+     let target = frame.measure(Font::ui(app.fonts.ui_small), &text) + PAD * 2.0;
+-    let w = app.latex_status_width(target).round();
++    let w = app
++        .latex_status_width(target)
++        .round()
++        .min((area.w - MARGIN * 2.0).max(0.));
+     let p = &*app.palette;
+     let bar = Rect::new(area.right() - MARGIN - w, area.y + MARGIN, w, HEIGHT);
+     crate::view::draw_floating_bar(frame, p, bar, area);
+-    let active = error || app.latex_rc_skipped();
+-    if active && app.pointer.hover == Hover::LatexStatus {
++    if app.pointer.hover == Hover::LatexStatus {
+         let inset = Rect::new(bar.x + 2.0, bar.y + 2.0, bar.w - 4.0, bar.h - 4.0);
+         frame.rect_clipped(inset, RADIUS_POPUP - 2.0, p.hover, area);
+     }
+     let color = if error { p.error } else { p.text_muted };
+     let clip = bar.intersect(area);
+     crate::view::ui_text_small(frame, app, bar.x + PAD, bar, &text, color, clip);
+-    if active {
+-        app.hits.latex_status = bar;
+-    }
++    app.hits.latex_status = clip;
+ }
+diff --git a/crates/winc-config/src/state.rs b/crates/winc-config/src/state.rs
+index 10434625ca61e02618718f11ab3b982a4dbbcd53..82b286867fd91abfec703ce8b428c00d6d09a80a 100644
+--- a/crates/winc-config/src/state.rs
++++ b/crates/winc-config/src/state.rs
+@@ -243,6 +243,8 @@ pub struct State {
+     /// 每项为（工具所在目录，是否运行该目录中的程序）；`false` 表示改用系统安装的程序。
+     /// 最多 [`MAX_TOOL_CHOICES`] 项。
+     tool_choices: Vec<(PathBuf, bool)>,
++    /// 每个项目最近选择的 LaTeX 配方。空缺时沿用 Winc 的工具链。
++    latex_recipes: Vec<(PathBuf, String)>,
+     /// 用户同意运行的来自项目的命令，最近的在前，最多 [`MAX_TOOL_CHOICES`] 项。
+     ///
+     /// 每项为（所在的目录，原文）：项目设置（`.winc/config.json`）中的命令记在项目的 `.winc`
+@@ -553,6 +555,21 @@ impl State {
+             .take(MAX_TOOL_CHOICES)
+             .collect();
+ 
++        let latex_recipes = root
++            .get("latexRecipes")
++            .and_then(Json::as_array)
++            .unwrap_or_default()
++            .iter()
++            .filter_map(|row| {
++                let folder = row.get("folder")?.as_str().filter(|s| !s.is_empty())?;
++                let name = row
++                    .get("name")?
++                    .as_str()
++                    .filter(|s| !s.is_empty() && s.len() <= 128)?;
++                Some((PathBuf::from(folder), name.to_owned()))
++            })
++            .take(MAX_TOOL_CHOICES)
++            .collect();
+         let approved_commands = root
+             .get("approvedCommands")
+             .and_then(Json::as_array)
+@@ -610,6 +627,7 @@ impl State {
+             recent_files,
+             badges,
+             tool_choices,
++            latex_recipes,
+             approved_commands,
+             approved_plugins,
+             plugin_sources,
+@@ -1061,6 +1079,15 @@ impl State {
+             });
+             fields.push(("toolChoices", Json::Array(choices.collect())));
+         }
++        if !self.latex_recipes.is_empty() {
++            let rows = self.latex_recipes.iter().map(|(folder, name)| {
++                Json::object([
++                    ("folder", path(folder)),
++                    ("name", Json::String(name.clone())),
++                ])
++            });
++            fields.push(("latexRecipes", Json::Array(rows.collect())));
++        }
+         if !self.approved_commands.is_empty() {
+             let commands = self.approved_commands.iter().map(|(folder, command)| {
+                 Json::object(vec![
+@@ -1489,3 +1516,33 @@ pub use terminal::{TerminalEditor, TerminalGroup};
+ 
+ #[cfg(test)]
+ mod tests;
++
++impl State {
++    /// 返回项目的 LaTeX 配方名。
++    pub fn latex_recipe(&self, folder: &Path) -> Option<&str> {
++        self.latex_recipes
++            .iter()
++            .find(|(p, _)| p == folder)
++            .map(|(_, s)| s.as_str())
++    }
++    /// 记住配方。切回自动模式时清除选择。
++    pub fn set_latex_recipe(&mut self, folder: &Path, recipe: Option<&str>) {
++        self.latex_recipes.retain(|(p, _)| p != folder);
++        if let Some(name) = recipe {
++            self.latex_recipes.insert(0, (folder.into(), name.into()));
++            self.latex_recipes.truncate(MAX_TOOL_CHOICES);
++        }
++    }
++}
++#[test]
++fn latex_recipe_is_scoped_to_project_and_survives_restart() {
++    let a = Path::new("/a");
++    let mut s = State::default();
++    s.set_latex_recipe(a, Some("XeLaTeX"));
++    s.set_latex_recipe(Path::new("/b"), Some("latexmk"));
++    let mut s = State::parse(&s.to_json());
++    assert_eq!(s.latex_recipe(a), Some("XeLaTeX"));
++    s.set_latex_recipe(a, None);
++    assert!(s.latex_recipe(a).is_none());
++    assert_eq!(s.latex_recipe(Path::new("/b")), Some("latexmk"));
++}
+diff --git a/crates/winc-editor/src/tools/latex.rs b/crates/winc-editor/src/tools/latex.rs
+index 47afe273545505c6fa97babd94d1fb76cb4c972d..475814e5c97a659161e3de9feb134b10752dee93 100644
+--- a/crates/winc-editor/src/tools/latex.rs
++++ b/crates/winc-editor/src/tools/latex.rs
+@@ -1,5 +1,7 @@
+ //! 用本机的 TeX 编译 LaTeX 文档：找程序，判断主文件和引擎，运行编译并读出错误和进度。
+ 
++pub mod recipe;
++
+ use std::ffi::OsString;
+ use std::path::{Path, PathBuf};
+ 
+@@ -560,7 +562,39 @@ pub fn compile(
+     cancel: &Cancel,
+     progress: impl Fn(Progress) + Send + Sync + 'static,
+ ) -> Option<Compiled> {
+-    let started = std::time::SystemTime::now();
++    // 默认工具链或共享的插件 Job 必须在原目录增量编译。失败（也包括取消）
++    // 时还原已有产物。增强配方本身在独立目录运行，无需这份副本。
++    if !job.pdf.is_file() {
++        return run_step(shell, job, cancel, progress, None);
++    }
++    let backup = match recipe::Backup::save(job) {
++        Ok(backup) => backup,
++        Err(e) => {
++            return Some(Compiled {
++                pdf: false,
++                problems: Vec::new(),
++                failure: Some(e.to_string()),
++            });
++        }
++    };
++    let mut result = run_step(shell, job, cancel, progress, None);
++    if result.as_ref().is_none_or(|c| !c.pdf) || cancel.is_cancelled() {
++        if let Err(e) = backup.restore(job)
++            && let Some(status) = &mut result
++        {
++            status.failure = Some(e.to_string());
++        }
++    }
++    result
++}
++
++fn run_step(
++    shell: &Shell,
++    job: &Job,
++    cancel: &Cancel,
++    progress: impl Fn(Progress) + Send + Sync + 'static,
++    transcript: Option<&mut dyn std::io::Write>,
++) -> Option<Compiled> {
+     if let Some(out) = job.pdf.parent() {
+         let _ = std::fs::create_dir_all(out);
+     }
+@@ -630,6 +664,11 @@ pub fn compile(
+             });
+         }
+     };
++    if let Some(file) = transcript {
++        let _ = file.write_all(&output.stdout);
++        let _ = file.write_all(&output.stderr);
++        let _ = writeln!(file, "\n{}", output.status);
++    }
+     let log = std::fs::read(&job.log).unwrap_or_default();
+     let mut problems = problems(&String::from_utf8_lossy(&log), &job.dir);
+     // 日志没写文件时取标准错误里的 `error: 文件:行: 信息`。
+@@ -650,12 +689,8 @@ pub fn compile(
+     for problem in &mut problems {
+         problem.file.get_or_insert_with(|| job.root.clone());
+     }
+-    let fresh = std::fs::metadata(&job.pdf)
+-        .and_then(|m| m.modified())
+-        .is_ok_and(|at| at >= started);
+-    // `latexmk` 没有改写 PDF 时，成功即可显示。
+-    let pdf = job.pdf.exists() && (output.status.success() || fresh);
+-    let failure = (!output.status.success() && problems.is_empty()).then(|| {
++    let pdf = job.pdf.exists() && output.status.success();
++    let failure = (!output.status.success()).then(|| {
+         let stdout = winc_backend::local::decode_console_output(&output.stdout);
+         let last = stderr
+             .lines()
+diff --git a/crates/winc-editor/src/tools/latex/recipe.rs b/crates/winc-editor/src/tools/latex/recipe.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0c663682d293616ca667138b87552900c87d5b5
+--- /dev/null
++++ b/crates/winc-editor/src/tools/latex/recipe.rs
+@@ -0,0 +1,478 @@
++//! 本机 LaTeX 配方。以项目配置描述命令，复用 Winc 的进程控制和授权记录。
++#![allow(clippy::disallowed_methods, reason = "仅处理本机 TeX 项目")]
++use super::*;
++use std::collections::BTreeMap;
++use std::fs;
++use std::io::{Read, Write};
++use winc_config::{Json, RunConfig};
++
++/// 预览下拉菜单内置的工具。
++pub const BUILTINS: [&str; 4] = ["latexmk", "pdfLaTeX", "XeLaTeX", "LuaLaTeX"];
++
++/// 从 .winc/latex.json 读到的项目配方。
++#[derive(Default, Debug)]
++pub struct Recipes {
++    tools: BTreeMap<String, RunConfig>,
++    recipes: Vec<(String, Vec<String>)>,
++    out: Option<PathBuf>,
++    /// 保存后是否重新编译。
++    pub auto_build: Option<bool>,
++}
++
++fn name(row: &Json, key: &str) -> Result<String, String> {
++    row.get(key)
++        .and_then(Json::as_str)
++        .filter(|v| !v.trim().is_empty() && v.len() <= 128 && !v.chars().any(char::is_control))
++        .map(str::to_owned)
++        .ok_or_else(|| format!("Invalid {key}"))
++}
++fn list<'a>(row: &'a Json, key: &str) -> Result<&'a [Json], String> {
++    match row.get(key) {
++        None => Ok(&[]),
++        Some(v) => v
++            .as_array()
++            .filter(|v| v.len() <= 64)
++            .ok_or_else(|| format!("Invalid {key}")),
++    }
++}
++fn strings(row: &Json, key: &str) -> Result<Vec<String>, String> {
++    list(row, key)?
++        .iter()
++        .map(|v| {
++            v.as_str()
++                .filter(|s| !s.contains('\0'))
++                .map(str::to_owned)
++                .ok_or_else(|| format!("Invalid {key}"))
++        })
++        .collect()
++}
++
++impl Recipes {
++    /// 在后台读取项目设置。未配置时仅列出内置配方。
++    /// # Errors
++    /// 返回文件读取、格式或引用错误。
++    pub fn read(folder: &Path) -> Result<Self, String> {
++        let path = folder.join(".winc/latex.json");
++        let mut source = String::new();
++        match fs::metadata(&path) {
++            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
++            Ok(m) if m.is_file() && m.len() <= 65536 => {}
++            _ => return Err("Expected .winc/latex.json (≤ 64 KiB)".into()),
++        }
++        fs::File::open(&path)
++            .and_then(|f| f.take(65537).read_to_string(&mut source))
++            .map_err(|e| e.to_string())?;
++        let (json, _) = Json::parse_jsonc(&source).ok_or("Invalid .winc/latex.json")?;
++        Self::parse(&json)
++    }
++    fn parse(j: &Json) -> Result<Self, String> {
++        let mut config = Self::default();
++        j.as_object().ok_or("Expected an object")?;
++        if let Some(v) = j.get("outDir") {
++            config.out = Some(
++                winc_config::plugin::relative_path(
++                    v.as_str().ok_or("Invalid outDir")?.trim_end_matches('/'),
++                )
++                .ok_or("Invalid outDir")?
++                .into(),
++            );
++        }
++        if let Some(v) = j.get("autoBuild") {
++            config.auto_build = Some(v.as_bool().ok_or("Invalid autoBuild")?);
++        }
++        for row in list(j, "tools")? {
++            let key = name(row, "name")?;
++            let command = name(row, "command")?;
++            if !command
++                .bytes()
++                .all(|b| b.is_ascii_alphanumeric() || b".+_-".contains(&b))
++                || command.starts_with(['.', '-'])
++                || row.get("shell").is_some()
++                || row.get("env").is_some()
++            {
++                return Err(format!("Invalid tool {key}"));
++            }
++            let args = strings(row, "args")?;
++            if BUILTINS.contains(&key.as_str())
++                || config
++                    .tools
++                    .insert(
++                        key.clone(),
++                        RunConfig {
++                            name: key.clone(),
++                            command,
++                            args,
++                            ..Default::default()
++                        },
++                    )
++                    .is_some()
++            {
++                return Err(format!("Duplicate tool {key}"));
++            }
++        }
++        for row in list(j, "recipes")? {
++            let key = name(row, "name")?;
++            let steps = strings(row, "tools")?;
++            if config.names().any(|s| s == key)
++                || key == "Winc"
++                || steps.is_empty()
++                || steps
++                    .iter()
++                    .any(|s| !BUILTINS.contains(&s.as_str()) && !config.tools.contains_key(s))
++            {
++                return Err(format!("Invalid recipe {key}"));
++            }
++            config.recipes.push((key, steps));
++        }
++        Ok(config)
++    }
++    /// 按菜单顺序枚举可用名称。
++    pub fn names(&self) -> impl Iterator<Item = &str> {
++        BUILTINS
++            .into_iter()
++            .chain(self.recipes.iter().map(|(key, _)| key.as_str()))
++    }
++    /// 将用户选择解析为直接执行的命令，不展开成 shell 命令行。
++    /// # Errors
++    /// 工具未安装或配方不存在。
++    pub fn plan(
++        &self,
++        shell: &Shell,
++        root: &Path,
++        default_out: &Path,
++        selected: &str,
++    ) -> Result<Plan, String> {
++        let dir = root.parent().ok_or("No parent directory")?;
++        let out = self
++            .out
++            .as_ref()
++            .map_or_else(|| default_out.to_owned(), |o| dir.join(o));
++        let steps = if BUILTINS.contains(&selected) {
++            vec![selected]
++        } else {
++            self.recipes
++                .iter()
++                .find(|(name, _)| name == selected)
++                .ok_or_else(|| format!("Unknown recipe {selected}"))?
++                .1
++                .iter()
++                .map(String::as_str)
++                .collect()
++        };
++        let mut jobs = Vec::new();
++        let confirm = self.out.is_some() || !BUILTINS.contains(&selected);
++        for step in steps {
++            let builtin = BUILTINS.contains(&step);
++            let command = if builtin {
++                step.to_ascii_lowercase()
++            } else {
++                self.tools[step].command.clone()
++            };
++            let program = shell
++                .find(&command)
++                .filter(|p| p.is_absolute())
++                .ok_or_else(|| format!("Tool not found: {command}"))?;
++            let stem = program
++                .file_stem()
++                .unwrap_or_default()
++                .to_string_lossy()
++                .to_ascii_lowercase();
++            if matches!(
++                stem.as_str(),
++                "cmd"
++                    | "powershell"
++                    | "pwsh"
++                    | "sh"
++                    | "bash"
++                    | "zsh"
++                    | "fish"
++                    | "dash"
++                    | "csh"
++                    | "ksh"
++            ) || cfg!(windows)
++                && !program
++                    .extension()
++                    .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
++            {
++                return Err(format!("Expected an executable: {command}"));
++            }
++            let mut job = if builtin {
++                let engine = Engine::named(step).unwrap_or(Engine::Pdf);
++                let chain = if step == "latexmk" {
++                    Toolchain::Latexmk(program)
++                } else {
++                    Toolchain::Engines(vec![(engine, program)])
++                };
++                job(&chain, root, engine, Path::new("%OUTDIR%"), None)
++            } else {
++                let mut item = job(
++                    &Toolchain::Engines(vec![]),
++                    root,
++                    Engine::Pdf,
++                    Path::new("%OUTDIR%"),
++                    None,
++                );
++                item.program = program;
++                item.args = self.tools[step].args.iter().map(OsString::from).collect();
++                item
++            };
++            // 不允许项目在用户确认以外自动提供 Perl 启动文件。
++            if stem == "latexmk" || step == "latexmk" {
++                job.args.insert(0, "-norc".into());
++            }
++            if builtin && step != "latexmk" {
++                job.args.insert(0, "-no-shell-escape".into());
++            }
++            jobs.push(job);
++        }
++        Ok(Plan { out, jobs, confirm })
++    }
++}
++
++/// 单个项目的一次有序编译，目录、工具和参数模板在授权后不变。
++#[derive(Debug)]
++pub struct Plan {
++    /// 发布目录。调用方以该目录为键串行调度。
++    pub out: PathBuf,
++    jobs: Vec<Job>,
++    confirm: bool,
++}
++impl Plan {
++    /// 项目命令的批准内容和显示文字。工作目录、根文件、目标、工具和参数均参与比较。
++    pub fn approval(&self) -> Option<String> {
++        if !self.confirm {
++            return None;
++        }
++        let rows = self.jobs.iter().map(|j| {
++            Json::object([
++                (
++                    "command",
++                    Json::String(j.program.to_string_lossy().into_owned()),
++                ),
++                (
++                    "args",
++                    Json::Array(
++                        j.args
++                            .iter()
++                            .map(|a| Json::String(a.to_string_lossy().into_owned()))
++                            .collect(),
++                    ),
++                ),
++            ])
++        });
++        let first = self.jobs.first()?;
++        Some(
++            Json::object([
++                (
++                    "root",
++                    Json::String(first.root.to_string_lossy().into_owned()),
++                ),
++                (
++                    "outDir",
++                    Json::String(self.out.to_string_lossy().into_owned()),
++                ),
++                ("steps", Json::Array(rows.collect())),
++            ])
++            .compact(),
++        )
++    }
++
++    /// 在独立目录依次运行，只有全部成功才发布。取消时返回 None。
++    /// # Errors
++    /// 返回 I/O 或产物检查错误，命令诊断在 Compiled 中。
++    pub fn run(
++        self,
++        shell: &Shell,
++        cancel: &Cancel,
++        progress: impl Fn(Progress) + Send + Sync + 'static,
++    ) -> Result<Option<(Job, Compiled)>, String> {
++        let first = self.jobs.first().ok_or("Empty recipe")?;
++        let stem = first
++            .root
++            .file_stem()
++            .and_then(|s| s.to_str())
++            .ok_or("Invalid root")?
++            .to_owned();
++        let path = |ext: &str| self.out.join(format!("{stem}.{ext}"));
++        fs::create_dir_all(&self.out).map_err(|e| e.to_string())?;
++        let stage = Stage::new(&self.out).map_err(|e| e.to_string())?;
++        let mut log = fs::File::create(stage.0.join("steps.txt")).map_err(|e| e.to_string())?;
++        let progress = Arc::new(progress);
++        let mut result = None;
++        for mut item in self.jobs {
++            if cancel.is_cancelled() {
++                return Ok(None);
++            }
++            let substitution = [
++                (
++                    "%DOC%",
++                    format!(
++                        "./{}",
++                        item.root.file_name().unwrap_or_default().to_string_lossy()
++                    ),
++                ),
++                ("%DOCFILE%", stem.clone()),
++                ("%DIR%", item.dir.to_string_lossy().into_owned()),
++                ("%OUTDIR%", stage.0.to_string_lossy().into_owned()),
++            ];
++            for arg in &mut item.args {
++                *arg = expand(&arg.to_string_lossy(), &substitution).into();
++            }
++            item.pdf = stage.0.join(format!("{stem}.pdf"));
++            item.log = item.pdf.with_extension("log");
++            item.synctex = item.pdf.with_extension("synctex.gz");
++            writeln!(log, "{:?} {:?}", item.program, item.args).map_err(|e| e.to_string())?;
++            let notify = Arc::clone(&progress);
++            let Some(status) = run_step(shell, &item, cancel, move |p| notify(p), Some(&mut log))
++            else {
++                return Ok(None);
++            };
++            let failed = status.failure.is_some();
++            result = Some((item, status));
++            if failed {
++                break;
++            }
++        }
++        drop(log);
++        let (mut item, mut status) = result.ok_or("Empty recipe")?;
++        if cancel.is_cancelled() {
++            return Ok(None);
++        }
++        fs::rename(stage.0.join("steps.txt"), path("winc.log")).map_err(|e| e.to_string())?;
++        if item.log.is_file() {
++            fs::rename(&item.log, path("log")).map_err(|e| e.to_string())?;
++        }
++        if status.failure.is_some() || !status.problems.is_empty() {
++            status.pdf = false;
++            return Ok(Some((item, status)));
++        }
++        for file in [&item.pdf, &item.synctex] {
++            if !fs::symlink_metadata(file).is_ok_and(|m| m.is_file() && m.len() > 0) {
++                return Err(format!("Missing {}", file.display()));
++            }
++        }
++        let mut header = [0; 5];
++        fs::File::open(&item.pdf)
++            .and_then(|mut f| f.read_exact(&mut header))
++            .map_err(|e| e.to_string())?;
++        if &header != b"%PDF-" {
++            return Err("Invalid PDF".into());
++        }
++        if cancel.is_cancelled() {
++            return Ok(None);
++        }
++        // 同卷替换。PDF 最后发布，失败则恢复原来的索引。
++        let index = path("synctex.gz");
++        let backup = stage.0.join("previous.gz");
++        let saved = index.is_file();
++        if saved {
++            fs::copy(&index, &backup).map_err(|e| e.to_string())?;
++        }
++        fs::rename(&item.synctex, &index).map_err(|e| e.to_string())?;
++        if let Err(e) = fs::rename(&item.pdf, path("pdf")) {
++            if saved {
++                let _ = fs::rename(backup, &index);
++            } else {
++                let _ = fs::remove_file(index);
++            }
++            return Err(e.to_string());
++        }
++        item.pdf = path("pdf");
++        item.synctex = index;
++        item.log = path("log");
++        Ok(Some((item, status)))
++    }
++}
++
++fn expand(arg: &str, vars: &[(&str, String)]) -> String {
++    let mut rest = arg;
++    let mut result = String::new();
++    while let Some((before, after)) = rest.split_once('%') {
++        result.push_str(before);
++        rest = after;
++        if let Some((key, value)) = vars.iter().find(|(key, _)| after.starts_with(&key[1..])) {
++            result.push_str(value);
++            rest = &after[key.len() - 1..];
++        } else {
++            result.push('%');
++        }
++    }
++    result.push_str(rest);
++    result
++}
++
++pub(super) struct Backup(Stage);
++impl Backup {
++    pub(super) fn save(job: &Job) -> std::io::Result<Self> {
++        let dir = Stage::new(job.pdf.parent().unwrap_or(&job.dir))?;
++        fs::copy(&job.pdf, dir.0.join("good.pdf"))?;
++        if job.synctex.is_file() {
++            fs::copy(&job.synctex, dir.0.join("good.gz"))?;
++        }
++        Ok(Self(dir))
++    }
++    pub(super) fn restore(self, job: &Job) -> std::io::Result<()> {
++        let Self(dir) = self;
++        fs::rename(dir.0.join("good.pdf"), &job.pdf)?;
++        if dir.0.join("good.gz").is_file() {
++            fs::rename(dir.0.join("good.gz"), &job.synctex)?;
++        }
++        Ok(())
++    }
++}
++
++struct Stage(PathBuf);
++impl Stage {
++    fn new(dir: &Path) -> std::io::Result<Self> {
++        static ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++        for _ in 0..128 {
++            let path = dir.join(format!(
++                ".winc-tex-{}-{}",
++                std::process::id(),
++                ID.fetch_add(1, Ordering::Relaxed)
++            ));
++            match fs::create_dir(&path) {
++                Ok(()) => return Ok(Self(path)),
++                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
++                Err(e) => return Err(e),
++            }
++        }
++        Err(std::io::Error::other("Cannot create TeX staging directory"))
++    }
++}
++impl Drop for Stage {
++    fn drop(&mut self) {
++        let _ = fs::remove_dir_all(&self.0);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn template_arguments_do_not_split_or_reexpand() {
++        let value = expand(
++            "dir=%OUTDIR%/%DOCFILE%",
++            &[
++                ("%OUTDIR%", "abc %DOCFILE% & more".into()),
++                ("%DOCFILE%", "论文".into()),
++            ],
++        );
++        assert_eq!(value, "dir=abc %DOCFILE% & more/论文");
++    }
++    #[test]
++    fn malformed_recipes_are_rejected() {
++        for text in [
++            r#"{"outDir":"../bad"}"#,
++            r#"{"tools":[{"name":"a","command":"sh -c"}]}"#,
++            r#"{"recipes":[{"name":"a","tools":["missing"]}]}"#,
++            r#"{"recipes":[{"name":"a","tools":[]}]}"#,
++            r#"{"tools":[{"name":"x","command":"tool","shell":true}]}"#,
++        ] {
++            assert!(
++                Recipes::parse(&Json::parse(text).unwrap()).is_err(),
++                "{text}"
++            )
++        }
++    }
++}
+diff --git a/crates/winc-editor/tests/latex.rs b/crates/winc-editor/tests/latex.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6767f8bf4c98fcd92d842415c17bd48723beddb0
+--- /dev/null
++++ b/crates/winc-editor/tests/latex.rs
+@@ -0,0 +1,72 @@
++//! 系统 TeX 集成测试，用生产超时和真实文件系统。
++use std::fs;
++use winc_editor::{
++    format::Cancel,
++    latex::recipe::{BUILTINS, Recipes},
++    shell::Shell,
++};
++#[test]
++#[ignore = "Requires TeX Live with latexmk and three engines"]
++fn real_latex_recipes_keep_last_good_pair() {
++    let project = std::env::temp_dir().join(format!("winc-latex-test-{}", std::process::id()));
++    fs::create_dir(&project).unwrap();
++    fs::create_dir(project.join(".winc")).unwrap();
++    let root = project.join("two words.tex");
++    let out = project.join("build here");
++    fs::write(
++        &root,
++        "\\documentclass{article}\n\\begin{document}Test\\end{document}\n",
++    )
++    .unwrap();
++    let shell = Shell::with_vars(std::env::vars_os().collect());
++    fs::write(project.join(".winc/latex.json"),r#"{
++            "tools":[{"name":"custom","command":"pdflatex","args":["-interaction=nonstopmode","-file-line-error","-synctex=1","-output-directory=%OUTDIR%","%DOC%"]}],
++            "recipes":[{"name":"twice","tools":["custom","pdfLaTeX"]}]
++        }"#).unwrap();
++    let config = Recipes::read(&project).unwrap();
++    let plan = |n| config.plan(&shell, &root, &out, n).unwrap();
++    assert!(
++        plan("twice")
++            .approval()
++            .unwrap()
++            .contains("-file-line-error")
++    );
++    assert!(plan("latexmk").approval().is_none());
++    for engine in BUILTINS.into_iter().chain(["twice"]) {
++        let (job, status) = plan(engine)
++            .run(&shell, &Cancel::default(), |_| {})
++            .unwrap()
++            .unwrap();
++        assert!(status.pdf, "{engine} {status:?}");
++        assert!(job.pdf.exists() && job.synctex.exists());
++    }
++    let pair = || {
++        [
++            fs::read(out.join("two words.pdf")).unwrap(),
++            fs::read(out.join("two words.synctex.gz")).unwrap(),
++        ]
++    };
++    let old = pair();
++    fs::write(
++        &root,
++        "\\documentclass{article}\n\\begin{document}\\badcmd Text\\end{document}",
++    )
++    .unwrap();
++    let (_, status) = plan("twice")
++        .run(&shell, &Cancel::default(), |_| {})
++        .unwrap()
++        .unwrap();
++    assert!(!status.pdf && status.failure.is_some());
++    assert!(status.problems.iter().any(|d| d.line == Some(2)));
++    assert_eq!(pair(), old);
++    let cancel = Cancel::default();
++    cancel.cancel();
++    assert!(
++        plan("twice")
++            .run(&shell, &cancel, |_| {})
++            .unwrap()
++            .is_none()
++    );
++    assert_eq!(pair(), old);
++    fs::remove_dir_all(project).unwrap();
++}
+diff --git a/crates/winc-i18n/locales/en-US/preview.ftl b/crates/winc-i18n/locales/en-US/preview.ftl
+index 6510d6c244cbc9e1e24767624b27bd822b484a42..e25785ed41023ae1eee1a53aef0c8bdca6ebe3d7 100644
+--- a/crates/winc-i18n/locales/en-US/preview.ftl
++++ b/crates/winc-i18n/locales/en-US/preview.ftl
+@@ -215,3 +215,6 @@ preview-tool-strike = Strikethrough
+ preview-tool-code = Inline Code
+ preview-tool-highlight = Highlight
+ preview-tool-link = Link
++latex-recipe-confirm = Run these project commands and allow them on subsequent saves?
++latex-recipe-build = Build now
++latex-recipe-cancel = Cancel build
+diff --git a/crates/winc-i18n/locales/zh-CN/preview.ftl b/crates/winc-i18n/locales/zh-CN/preview.ftl
+index 37b8f27bfa9f05e348e90a63bdccccb63e9af5da..8f84cc72310eca6755b5c0c9b70a0a13e3b34153 100644
+--- a/crates/winc-i18n/locales/zh-CN/preview.ftl
++++ b/crates/winc-i18n/locales/zh-CN/preview.ftl
+@@ -208,3 +208,6 @@ preview-tool-strike = 删除线
+ preview-tool-code = 行内代码
+ preview-tool-highlight = 高亮
+ preview-tool-link = 链接
++latex-recipe-confirm = 按此配方执行项目命令并允许保存时重复执行吗？
++latex-recipe-build = 立即编译
++latex-recipe-cancel = 取消编译
+diff --git a/latex-enhanced/RECIPES.md b/latex-enhanced/RECIPES.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..597596fd71589d0620588cc8e7b43dd1d68f029c
+--- /dev/null
++++ b/latex-enhanced/RECIPES.md
+@@ -0,0 +1,32 @@
++# 编译配方
++
++打开本地项目，在 .tex 文件的分栏或预览右上角点 **Winc ▾**。选项切换后立即按磁盘上的内容构建。编辑后保存再看结果，或选择“立即编译”重新载入设置。此处的取消仅终止当前预览构建，官方 watch 请在终端按 Ctrl+C。
++
++- Winc 保留现有自动探测、项目 latexmkrc 确认和插件共享逻辑。官方插件按钮仍按插件的设置和当前目标文件执行。
++- 选择 latexmk（PDF 模式）、pdfLaTeX、XeLaTeX、LuaLaTeX 或项目配方后，由原生 LaTeX 预览执行。Winc 的用户状态按项目文件夹保存名称。共享插件正在构建或监视同一主文件时，优先读取它的产物。
++- 预览工具栏显示进度、错误数。悬停查看失败原因，点击错误跳转。编译期间连续保存只保留一次待刷新。源代码模式不主动启动预览构建。
++- 增强配方使用单独的临时目录，每次从头编译。多轮交叉引用使用 latexmk 或重复工具。全部步骤返回成功，产出 PDF 和压缩 SyncTeX 后发布。目录中还会留下主文件同名的 .log 和 .winc.log。前者供 TeX 诊断，后者记录步骤参数、标准输出、标准错误和退出状态。
++
++## 项目文件
++
++将 [完整示例](example/.winc/latex.json) 放在打开目录的 .winc/latex.json。单独打开文件时，以该源文件所在目录为项目。支持 JSONC，最多 64 KiB。文件修改后用“立即编译”刷新列表。配置属于此版本的 Winc，不写入官方插件清单。
++
++| 字段 | 行为 |
++|---|---|
++| outDir | 相对于主 TeX 文件所在目录，用 / 分隔，不允许 .. 或绝对路径。增强配方省略时优先采用可用的插件输出目录，否则用 Winc 缓存。|
++| autoBuild | 默认 true。false 关闭保存触发，仍可手动运行。首次打开预览可能构建。|
++| tools | 每个工具有唯一 name、PATH 上的 command 和字符串数组 args。不接受 shell 或 env。Windows 要求原生 exe。每个数组元素始终对应一个参数。|
++| recipes | 每项有唯一 name 和有序工具名列表 tools，可混用内置和自定义工具，可以重复。每个列表上限 64 项。|
++
++| 占位符 | 传给子进程的值 |
++|---|---|
++| %DOC% | 带扩展名的主文件名，前缀为 ./ |
++| %DOCFILE% | 主文件名去掉最后一个扩展名 |
++| %DIR% | 主文件所在目录，也是所有步骤的工作目录 |
++| %OUTDIR% | 本次构建的临时输出目录。所有自定义引擎必须写到这里并打开 -synctex=1。|
++
++## 授权与输出边界
++
++项目命令拥有当前用户的文件访问能力。只批准自己核对过的配置。Winc 记录项目、根文件、输出位置、步骤顺序、解析后的可执行文件路径和参数模板，变化后再次确认。增强 latexmk 使用 -norc，内置直接引擎使用 -no-shell-escape。需要运行项目 latexmkrc 时用 Winc 模式并核对原有确认框。
++
++临时目录隔离保证适用于遵守输出约定的工具。自行指定其他路径、使用有副作用的脚本、外部编辑器或官方 watch 直接写入的文件不在其控制内。配方日志包含传入的参数，请勿把密钥放进项目配置。
+diff --git a/latex-enhanced/example/.winc/latex.json b/latex-enhanced/example/.winc/latex.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..e818c183332a70e34e95117494e0ec3b592858e6
+--- /dev/null
++++ b/latex-enhanced/example/.winc/latex.json
+@@ -0,0 +1,22 @@
++{
++  "outDir": "build",
++  "autoBuild": true,
++  "tools": [
++    {
++      "name": "pdf-pass",
++      "command": "pdflatex",
++      "args": [
++        "-interaction=nonstopmode",
++        "-file-line-error",
++        "-no-shell-escape",
++        "-synctex=1",
++        "-output-directory=%OUTDIR%",
++        "%DOC%"
++      ]
++    }
++  ],
++  "recipes": [
++    { "name": "Two passes", "tools": ["pdf-pass", "pdfLaTeX"] },
++    { "name": "XeLaTeX x2", "tools": ["XeLaTeX", "XeLaTeX"] }
++  ]
++}
+-- 
+2.56.1
+
+
+From 093e4c6b348b74538e14ad6044ee3997a9fc0f2f Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Tue, 29 Dec 2026 22:57:11 -0800
+Subject: [PATCH 3/5] feat(latex): query SyncTeX asynchronously and map rotated
+ pages to the native split view
+
+---
+ crates/winc-app/src/app/input/mouse/target.rs |   6 +-
+ crates/winc-app/src/app/preview/latex.rs      |  69 +++---
+ .../winc-app/src/app/preview/latex/recipes.rs |   9 +
+ crates/winc-app/src/app/preview/latex/sync.rs | 177 ++++++++++++++++
+ crates/winc-app/src/app/preview/pdf.rs        |  30 ++-
+ .../src/app/snapshot/preview/latex.rs         |  54 +++++
+ crates/winc-app/src/view/preview/pdf.rs       |  21 ++
+ crates/winc-editor/src/tools/latex.rs         |   1 +
+ crates/winc-editor/src/tools/latex/sync.rs    | 197 ++++++++++++++++++
+ crates/winc-editor/tests/latex.rs             |  44 ++++
+ crates/winc-i18n/locales/en-US/preview.ftl    |   1 +
+ crates/winc-i18n/locales/zh-CN/preview.ftl    |   1 +
+ crates/winc-preview/src/pdf.rs                |   2 +-
+ crates/winc-preview/src/pdf/outline.rs        |  17 ++
+ latex-enhanced/SYNCTEX.md                     |  16 ++
+ 15 files changed, 610 insertions(+), 35 deletions(-)
+ create mode 100644 crates/winc-app/src/app/preview/latex/sync.rs
+ create mode 100644 crates/winc-editor/src/tools/latex/sync.rs
+ create mode 100644 latex-enhanced/SYNCTEX.md
+
+diff --git a/crates/winc-app/src/app/input/mouse/target.rs b/crates/winc-app/src/app/input/mouse/target.rs
+index 76ea2e79767a35ff75ce513d3794c0435565fbfe..dd856c9434329c88509b6abd47c3ff3f23da6cd9 100644
+--- a/crates/winc-app/src/app/input/mouse/target.rs
++++ b/crates/winc-app/src/app/input/mouse/target.rs
+@@ -1000,7 +1000,11 @@ impl App {
+         } else {
+             self.pointer.modifiers.control_key()
+         };
+-        if command && self.preview.pdf.area.contains(x, y) && self.latex_pdf().is_some() {
++        if (command || self.pointer.modifiers.control_key())
++            && self.preview.pdf.area.contains(x, y)
++            && !self.preview.pdf.strip.contains(x, y)
++            && self.latex_pdf().is_some()
++        {
+             return Target::LatexSource;
+         }
+         if self.preview.pdf.strip.contains(x, y) {
+diff --git a/crates/winc-app/src/app/preview/latex.rs b/crates/winc-app/src/app/preview/latex.rs
+index bea0eddb631fca86bac7d9150429028c816464ef..353714bfa7a012b975e9ce859790b6e30b1caa26 100644
+--- a/crates/winc-app/src/app/preview/latex.rs
++++ b/crates/winc-app/src/app/preview/latex.rs
+@@ -17,6 +17,7 @@ use crate::app::{App, UserEvent};
+ 
+ mod focus;
+ mod recipes;
++mod sync;
+ pub(crate) use recipes::LatexAction;
+ use winc_editor::latex::recipe::Recipes;
+ mod plugin;
+@@ -103,6 +104,9 @@ enum Refresh {
+ /// 一个文档的编译。
+ #[derive(Default)]
+ struct Build {
++    sync_dir: Option<PathBuf>,
++    rotations: Vec<u16>,
++    query: Option<(u64, Cancel)>,
+     recipes: Recipes,
+     /// 正在进行的编译的序号和取消标记，以及它进行到哪一步。
+     running: Option<(u64, Cancel)>,
+@@ -136,11 +140,13 @@ enum Done {
+     Found(u64, Result<Toolchain, Missing>),
+     /// 文档、编译的序号和进行到的一步。
+     Progress(DocumentId, u64, Progress),
++    Located(sync::Reply),
+     Built(Box<Built>),
+ }
+ 
+ /// 后台完成的一次编译。
+ struct Built {
++    rotations: Vec<u16>,
+     recipes: Recipes,
+     error: Option<String>,
+     confirm: Option<ProjectRcFile>,
+@@ -377,6 +383,7 @@ impl App {
+                 }
+             };
+             let mut built = Built {
++                rotations: Vec::new(),
+                 recipes,
+                 error,
+                 confirm,
+@@ -391,6 +398,11 @@ impl App {
+             };
+             if let Some((job, compiled, unread_rc)) = result {
+                 built.synctex = compiled.pdf.then(|| read_synctex(&job)).flatten();
++                if compiled.pdf
++                    && let Ok(bytes) = winc_preview::pdf::read(&job.pdf)
++                {
++                    built.rotations = winc_preview::pdf::rotations(&bytes);
++                }
+                 built.output = Some((job, compiled));
+                 built.unread_rc = unread_rc;
+             }
+@@ -465,6 +477,7 @@ impl App {
+     pub(crate) fn poll_latex(&mut self) {
+         let latex = &mut self.preview.latex;
+         let mut changed = false;
++        let mut located = None;
+         let mut ask = None;
+         let mut confirm = None;
+         while let Ok(done) = latex.receiver.try_recv() {
+@@ -487,6 +500,10 @@ impl App {
+                     }
+                     continue;
+                 }
++                Done::Located(reply) => {
++                    located = Some(reply);
++                    continue;
++                }
+                 Done::Built(built) => *built,
+             };
+             if built.generation == latex.generation
+@@ -531,6 +548,11 @@ impl App {
+                 continue;
+             };
+             if compiled.pdf {
++                build.sync_dir = Some(job.dir);
++                build.rotations = built.rotations;
++                if let Some((_, cancel)) = build.query.take() {
++                    cancel.cancel();
++                }
+                 build.pdf = Some((job.pdf, built.serial));
+                 build.synctex = built.synctex.map(Arc::new);
+             }
+@@ -542,6 +564,9 @@ impl App {
+         if changed {
+             self.request_redraw();
+         }
++        if let Some(reply) = located {
++            self.latex_located(reply);
++        }
+         if let Some((doc, (key, token))) = confirm {
+             let detail = format!("{}\n{}", key.display(), token);
+             self.show_confirm(
+@@ -844,56 +869,42 @@ impl App {
+         ) else {
+             return;
+         };
+-        let Some((page, _, v)) = synctex.forward(&path, line.floor() as usize + 1) else {
++        let Some((page, h, v)) = synctex.forward(&path, line.floor() as usize + 1) else {
+             return;
+         };
+         let Some(size) = pages.get(page) else {
+             return;
+         };
+-        let top = ((v - SYNC_LEAD) / size.height as f32).clamp(0.0, 1.0);
++        let angle = self.preview.latex.builds[&id].angle(page);
++        let (_, top) = latex::sync::display(*size, angle, (h, v));
++        let top = (top - SYNC_LEAD / size.height as f32).clamp(0., 1.);
+         if self.preview.pdf.scroll_to_place(page, top) {
+             self.preview.pdf.synced = Some(key);
+             self.request_redraw();
+         }
+     }
+ 
+-    /// 跳到 PDF 上 (`x`, `y`) 处对应的源码行，返回是否找到。
+-    pub(in crate::app) fn latex_source_at(&mut self, x: f32, y: f32) -> bool {
+-        let Some((id, _, _)) = self.latex_pdf() else {
+-            return false;
+-        };
+-        let Some(synctex) = (self.preview.latex.builds.get(&id)).and_then(|b| b.synctex.clone())
+-        else {
+-            return false;
+-        };
+-        let Some((page, fx, fy)) = self.preview.pdf.page_at(x, y) else {
+-            return false;
+-        };
+-        let Some(Ok(pages)) = self.preview.pdf.pages.clone() else {
+-            return false;
+-        };
+-        let Some(size) = pages.get(page) else {
+-            return false;
+-        };
+-        let (h, v) = (fx * size.width as f32, fy * size.height as f32);
+-        let Some((file, line)) = synctex.inverse(page, h, v) else {
+-            return false;
+-        };
+-        self.show_source_line(&file, line);
+-        true
+-    }
+-
+     /// 在源码中显示文件 `file` 的第 `line` 行（从 1 起）。
+     fn show_source_line(&mut self, file: &Path, line: usize) {
++        self.show_tex_source(file, line, 1)
++    }
++
++    fn show_tex_source(&mut self, file: &Path, line: usize, column: usize) {
+         let line = line.saturating_sub(1);
+         let here = self.editor.active().and_then(|d| d.path.as_deref()) == Some(file);
+         let go = move |app: &mut App| {
++            if app.editor.active().is_some_and(|d| {
++                d.preview_mode() == PreviewMode::Preview
++                    && d.preview_kind() == Some(PreviewKind::Latex)
++            }) {
++                app.set_preview_mode(PreviewMode::Split);
++            }
+             let Some(doc) = app.editor.active_mut() else {
+                 return;
+             };
+             let text = doc.text();
+             let line = line.min(text.line_count().saturating_sub(1));
+-            let pos = text.line_col_to_pos(line, 0);
++            let pos = text.line_col_to_pos(line, column.saturating_sub(1));
+             app.set_focus(crate::app::Focus::Editor);
+             app.scroll_to_line(line, 1.0 / 3.0, true);
+             app.select(pos, pos);
+diff --git a/crates/winc-app/src/app/preview/latex/recipes.rs b/crates/winc-app/src/app/preview/latex/recipes.rs
+index 0b37c31c5ebd08a0b47cc12877c1a7c02f2a556d..e3b5264169a5cd4f5f25288d5b2f9567d6828d5f 100644
+--- a/crates/winc-app/src/app/preview/latex/recipes.rs
++++ b/crates/winc-app/src/app/preview/latex/recipes.rs
+@@ -3,6 +3,7 @@ use super::*;
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub(crate) enum LatexAction {
++    Locate,
+     Build,
+     Cancel,
+     Recipe(Option<String>),
+@@ -10,6 +11,7 @@ pub(crate) enum LatexAction {
+ impl LatexAction {
+     pub(in crate::app) fn label(&self) -> &str {
+         match self {
++            Self::Locate => t!("latex-locate"),
+             Self::Build => t!("latex-recipe-build"),
+             Self::Cancel => t!("latex-recipe-cancel"),
+             Self::Recipe(name) => name.as_deref().unwrap_or("Winc"),
+@@ -47,6 +49,9 @@ impl App {
+         } else {
+             LatexAction::Build
+         });
++        if self.latex_pdf().is_some() {
++            actions.push(LatexAction::Locate);
++        }
+         actions.push(LatexAction::Recipe(None));
+         let default = Recipes::default();
+         let config = build.map_or(&default, |b| &b.recipes);
+@@ -66,6 +71,10 @@ impl App {
+             return;
+         };
+         match action {
++            LatexAction::Locate => {
++                self.latex_query(None);
++                return;
++            }
+             LatexAction::Cancel => {
+                 if let Some(build) = self.preview.latex.builds.get_mut(&id) {
+                     if let Some((_, cancel)) = build.running.take() {
+diff --git a/crates/winc-app/src/app/preview/latex/sync.rs b/crates/winc-app/src/app/preview/latex/sync.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..00ffcccb80350be464ff1c6d10aedaa80927b290
+--- /dev/null
++++ b/crates/winc-app/src/app/preview/latex/sync.rs
+@@ -0,0 +1,177 @@
++//! 显式定位只在用户请求时启动系统 CLI。旧文档、旧构建或旧查询的应答全部丢弃。
++use super::*;
++use cpui_render::Rect;
++use winc_editor::latex::sync::{self, Hit, Source};
++
++pub(super) enum Answer {
++    Pdf(Hit),
++    Editor(Source),
++}
++pub(super) struct Reply {
++    doc: DocumentId,
++    revision: u64,
++    query: u64,
++    value: Result<Answer, String>,
++}
++impl App {
++    pub(in crate::app) fn latex_source_at(&mut self, x: f32, y: f32) -> bool {
++        let Some(pos) = self.preview.pdf.page_at(x, y) else {
++            return false;
++        };
++        self.latex_query(Some(pos))
++    }
++
++    pub(super) fn latex_query(&mut self, click: Option<(usize, f32, f32)>) -> bool {
++        let Some((doc, pdf, revision)) = self.latex_pdf() else {
++            return false;
++        };
++        let pdf = pdf.to_owned();
++        let Some(active) = self.editor.active() else {
++            return false;
++        };
++        let Some(path) = active.path.clone() else {
++            return false;
++        };
++        let (line, col) = active.text().pos_to_line_col(active.selection.head);
++        let latex = &mut self.preview.latex;
++        let Some(build) = latex.builds.get_mut(&doc) else {
++            return false;
++        };
++        let Some(dir) = build.sync_dir.clone() else {
++            return false;
++        };
++        let fallback = build.synctex.clone();
++        let target = if let Some((page, u, v)) = click {
++            let Some(Ok(pages)) = &self.preview.pdf.pages else {
++                return false;
++            };
++            let Some(size) = pages.get(page) else {
++                return false;
++            };
++            Some((page, sync::paper(*size, build.angle(page), (u, v))))
++        } else {
++            None
++        };
++        if self.preview.pdf.reopening {
++            return false;
++        }
++        latex.serial += 1;
++        let query = latex.serial;
++        let cancel = Cancel::default();
++        if let Some((_, old)) = build.query.replace((query, cancel.clone())) {
++            old.cancel();
++        }
++        let sender = latex.sender.clone();
++        let proxy = self.link.proxy.clone();
++        let shell = self.format.formatter.shell().clone();
++        winc_editor::background::spawn_blocking(move || {
++            let value = if let Some((page, (x, y))) = target {
++                sync::edit(&shell, &dir, &pdf, page, (x, y), &cancel)
++                    .or_else(|e| {
++                        let (path, line) = fallback
++                            .as_ref()
++                            .and_then(|s| s.inverse(page, x, y))
++                            .ok_or(e)?;
++                        Ok(Source {
++                            path,
++                            line,
++                            column: 1,
++                        })
++                    })
++                    .and_then(|s| {
++                        if !winc_backend::is_remote(&s.path)
++                            && winc_backend::fs::is_file(&s.path)
++                            && s.path.extension().is_some_and(|ext| {
++                                ["tex", "ltx", "sty", "cls", "bib", "dtx", "bbl", "tikz"]
++                                    .iter()
++                                    .any(|e| ext.eq_ignore_ascii_case(e))
++                            })
++                        {
++                            Ok(Answer::Editor(s))
++                        } else {
++                            Err("SyncTeX: invalid source".into())
++                        }
++                    })
++            } else {
++                let source = Source {
++                    path,
++                    line: line + 1,
++                    column: col + 1,
++                };
++                sync::view(&shell, &dir, &pdf, &source, &cancel)
++                    .or_else(|e| {
++                        let (page, x, y) = fallback
++                            .as_ref()
++                            .and_then(|s| s.forward(&source.path, source.line))
++                            .ok_or(e)?;
++                        Ok(Hit {
++                            page,
++                            at: (x, y),
++                            bounds: [x - 3., y - 9., x + 12., y + 3.],
++                        })
++                    })
++                    .map(Answer::Pdf)
++            };
++            if !cancel.is_cancelled()
++                && sender
++                    .send(Done::Located(Reply {
++                        doc,
++                        revision,
++                        query,
++                        value,
++                    }))
++                    .is_ok()
++                && let Some(proxy) = proxy
++            {
++                let _ = proxy.send_event(UserEvent::Latex);
++            }
++        });
++        true
++    }
++    pub(super) fn latex_located(&mut self, reply: Reply) {
++        let Reply {
++            doc,
++            revision,
++            query,
++            value,
++        } = reply;
++        if self.latex_pdf().map(|(id, _, rev)| (id, rev)) != Some((doc, revision)) {
++            return;
++        }
++        let Some(build) = self.preview.latex.builds.get_mut(&doc) else {
++            return;
++        };
++        if build.query.as_ref().map(|(q, _)| *q) != Some(query) {
++            return;
++        }
++        build.query = None;
++        match value {
++            Ok(Answer::Editor(source)) => {
++                self.show_tex_source(&source.path, source.line, source.column)
++            }
++            Ok(Answer::Pdf(hit)) => {
++                let pdf = &mut self.preview.pdf;
++                let Some(Ok(pages)) = &pdf.pages else { return };
++                let Some(&size) = pages.get(hit.page) else {
++                    return;
++                };
++                let angle = build.angle(hit.page);
++                let [l, t, r, b] = hit.bounds;
++                let (x0, y0) = sync::display(size, angle, (l, t));
++                let (x1, y1) = sync::display(size, angle, (r, b));
++                let rect = Rect::new(x0.min(x1), y0.min(y1), (x1 - x0).abs(), (y1 - y0).abs());
++                pdf.reveal_tex(hit.page, sync::display(size, angle, hit.at), rect);
++                if let Some(active) = self.editor.active() {
++                    pdf.synced = Some((doc, revision, active.scroll_line.to_bits()));
++                }
++                self.request_redraw();
++            }
++            Err(error) => self.flash(error),
++        }
++    }
++}
++impl Build {
++    pub(super) fn angle(&self, page: usize) -> u16 {
++        self.rotations.get(page).copied().unwrap_or(0)
++    }
++}
+diff --git a/crates/winc-app/src/app/preview/pdf.rs b/crates/winc-app/src/app/preview/pdf.rs
+index 925cd28ad97dafa23ffa994793e81f94a9c1788a..b9a635b5184226f24253baaa596c646639105435 100644
+--- a/crates/winc-app/src/app/preview/pdf.rs
++++ b/crates/winc-app/src/app/preview/pdf.rs
+@@ -318,7 +318,10 @@ pub(crate) struct PdfPreview {
+     pub current: usize,
+     /// 右下角工具栏的显示状态。
+     pub(crate) tools: tools::Tools,
++    /// 使用上帧实际绘制的矩形命中，含动画插值和 DPI 取整。
++    pub(crate) tex_pages: Vec<(usize, Rect)>,
+     /// LaTeX 分栏上一次对齐时的（文档、PDF 的序号、左侧的滚动位置）。换文档时保留。
++    pub(crate) tex_hit: Option<(usize, Rect)>,
+     pub(super) synced: Option<(DocumentId, u64, u64)>,
+     /// 右上角 LaTeX 编译状态的宽度（逻辑像素），没有显示时为 `None`。换文档时保留。
+     pub(super) status_width: Option<f32>,
+@@ -364,6 +367,8 @@ impl Default for PdfPreview {
+             strip_height: 0.0,
+             current: 0,
+             tools: tools::Tools::default(),
++            tex_pages: Vec::new(),
++            tex_hit: None,
+             synced: None,
+             status_width: None,
+             status_motion: None,
+@@ -427,6 +432,9 @@ impl PdfPreview {
+ 
+     /// 结束渲染线程，释放各页的位图，回到没有文档的状态；当前文档的阅读位置记入 `places`。
+     fn reset(&mut self) {
++        self.tex_pages.clear();
++        self.tex_hit = None;
++        self.synced = None;
+         if let (Some(path), Some(place)) = (self.path.take(), self.place.take()) {
+             self.places.insert(path, place);
+         }
+@@ -459,6 +467,8 @@ impl PdfPreview {
+     /// 同一文档的内容已改变，准备重新打开：结束渲染线程，已显示的页、目录和滚动位置保留到
+     /// 新的内容打开。
+     fn reopen(&mut self) {
++        self.tex_pages.clear();
++        self.tex_hit = None;
+         self.requests = None;
+         self.generation += 1;
+         self.requested.clear();
+@@ -532,10 +542,22 @@ impl PdfPreview {
+     /// 窗口坐标 (`x`, `y`) 落在哪一页（从 0 起）的哪里（横、纵占页宽、页高的比例）。
+     pub(crate) fn page_at(&self, x: f32, y: f32) -> Option<(usize, f32, f32)> {
+         let body = self.body();
+-        let (cx, cy) = (x - body.x + self.scroll_x, y - body.y + self.scroll);
+-        let rects = self.current_rects()?;
+-        let (page, rect) = (rects.iter().enumerate()).find(|(_, r)| r.contains(cx, cy))?;
+-        Some((page, (cx - rect.x) / rect.w, (cy - rect.y) / rect.h))
++        if !body.contains(x, y) {
++            return None;
++        }
++        let &(page, rect) = self.tex_pages.iter().find(|(_, r)| r.contains(x, y))?;
++        Some((page, (x - rect.x) / rect.w, (y - rect.y) / rect.h))
++    }
++
++    /// 显式定位到正文内的基线，行框按页面比例保留以便跟随缩放。
++    pub(super) fn reveal_tex(&mut self, page: usize, at: (f32, f32), hit: Rect) {
++        self.zoom_motion = None;
++        self.tex_hit = Some((page, hit));
++        let body = self.body();
++        if let Some(rects) = self.current_rects() {
++            self.hold(&rects, page, at, (body.w * 0.45, body.h * 0.4));
++            self.restore = None;
++        }
+     }
+ 
+     /// 最大滚动位置（逻辑像素）。
+diff --git a/crates/winc-app/src/app/snapshot/preview/latex.rs b/crates/winc-app/src/app/snapshot/preview/latex.rs
+index b8e4709879ea362253b903bf23d7a8363d71d74b..3325b275ebf3e5b76068ccd7d686df1e64d28dca 100644
+--- a/crates/winc-app/src/app/snapshot/preview/latex.rs
++++ b/crates/winc-app/src/app/snapshot/preview/latex.rs
+@@ -27,3 +27,57 @@ fn latex_toolbar_selects_a_recipe_and_cancels_a_build() {
+     assert!(!app.latex_waiting());
+     let _ = std::fs::remove_dir_all(dir);
+ }
++
++#[test]
++#[ignore = "Requires pdflatex, synctex and the platform PDF backend"]
++fn latex_split_real_preview_and_inverse_click() {
++    use std::time::{Duration, Instant};
++    fn until(app: &mut App, ready: impl Fn(&App) -> bool) {
++        let start = Instant::now();
++        while !ready(app) {
++            app.advance_previews();
++            paint(app);
++            assert!(
++                start.elapsed() < Duration::from_secs(30),
++                "{:?}",
++                app.latex_status_tip()
++            );
++            std::thread::sleep(Duration::from_millis(15));
++        }
++    }
++    let dir = sample_folder("latex-split-sync");
++    let file = dir.join("main.tex");
++    std::fs::write(&file,"\\documentclass{article}\n\\begin{document}\nFirst page.\n\\newpage\nA second page.\n\\end{document}\n").unwrap();
++    let mut app = app_with(&file, false);
++    app.format.formatter = winc_editor::format::Formatter::with_vars(std::env::vars_os().collect());
++    app.set_preview_mode(PreviewMode::Split);
++    app.latex_action(&LatexAction::Recipe(Some("pdfLaTeX".into())));
++    until(&mut app, |a| !a.preview.pdf.rendered.is_empty());
++    let doc = app.editor.active_mut().unwrap();
++    doc.selection = winc_core::Selection::point(doc.text().line_col_to_pos(4, 3));
++    app.latex_action(&LatexAction::Locate);
++    until(&mut app, |a| a.preview.pdf.tex_hit.is_some());
++    let (page, hit) = app.preview.pdf.tex_hit.unwrap();
++    assert_eq!(page, 1);
++    paint(&mut app);
++    let rect = app
++        .preview
++        .pdf
++        .tex_pages
++        .iter()
++        .find(|(i, _)| *i == page)
++        .unwrap()
++        .1;
++    let (x, y) = (
++        rect.x + rect.w * (hit.x + 0.02),
++        rect.y + rect.h * (hit.y + hit.h * 0.5),
++    );
++    app.editor.active_mut().unwrap().selection = winc_core::Selection::point(0);
++    assert!(app.latex_source_at(x, y));
++    until(&mut app, |a| {
++        let d = a.editor.active().unwrap();
++        d.text().pos_to_line_col(d.selection.head).0 == 4
++    });
++    drop(app);
++    let _ = std::fs::remove_dir_all(dir);
++}
+diff --git a/crates/winc-app/src/view/preview/pdf.rs b/crates/winc-app/src/view/preview/pdf.rs
+index b8cdf36d7c2e9cc44c23baebd278348132809c23..199c2a5684cf4b991e3d083cfd55aa12c420beb7 100644
+--- a/crates/winc-app/src/view/preview/pdf.rs
++++ b/crates/winc-app/src/view/preview/pdf.rs
+@@ -36,6 +36,8 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
+     let p = &*app.palette;
+     frame.surface(area, p.editor_bg);
+     app.preview.pdf.area = area;
++    app.preview.pdf.tex_pages.clear();
++    let latex = app.latex_pdf().is_some();
+     // 终端最大化后编辑区零宽：不按零宽重排页面，也不据此改变阅读位置。
+     if area.w <= 0.0 || area.h <= 0.0 {
+         return;
+@@ -110,6 +112,9 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
+             dw as f32 / scale,
+             dh as f32 / scale,
+         );
++        if latex {
++            app.preview.pdf.tex_pages.push((i, page));
++        }
+         // 页面四周一圈细边框与背景区分，裁剪到正文区域内：滚出顶部的页不画到标签栏上。
+         frame.rect_clipped(page.inset(-1.0, -1.0), 0.0, border, body);
+         frame.rect_clipped(page, 0.0, bg, body);
+@@ -130,6 +135,22 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
+                 }
+             }
+         }
++        if let Some((index, r)) = pdf.tex_hit
++            && index == i
++        {
++            let mark = Rect::new(
++                page.x + r.x * page.w,
++                page.y + r.y * page.h,
++                (r.w * page.w).max(3.),
++                (r.h * page.h).max(3.),
++            );
++            frame.rect_clipped(
++                mark,
++                2.,
++                app.palette.accent.alpha(0.32),
++                body.intersect(page),
++            );
++        }
+     }
+     wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
+     let wanted: Vec<(usize, u32, u32)> = wanted.into_iter().map(|(_, page)| page).collect();
+diff --git a/crates/winc-editor/src/tools/latex.rs b/crates/winc-editor/src/tools/latex.rs
+index 475814e5c97a659161e3de9feb134b10752dee93..b89d2b162c6cd2bb8c118bb5b896a454db276986 100644
+--- a/crates/winc-editor/src/tools/latex.rs
++++ b/crates/winc-editor/src/tools/latex.rs
+@@ -1,6 +1,7 @@
+ //! 用本机的 TeX 编译 LaTeX 文档：找程序，判断主文件和引擎，运行编译并读出错误和进度。
+ 
+ pub mod recipe;
++pub mod sync;
+ 
+ use std::ffi::OsString;
+ use std::path::{Path, PathBuf};
+diff --git a/crates/winc-editor/src/tools/latex/sync.rs b/crates/winc-editor/src/tools/latex/sync.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e639e29a7f943ceb5e9292f2e0e316d85513dce
+--- /dev/null
++++ b/crates/winc-editor/src/tools/latex/sync.rs
+@@ -0,0 +1,197 @@
++//! 与系统 SyncTeX 客户端通信。页码在此处转成从零开始，坐标始终为未旋转的 bp。
++use super::*;
++use std::time::Duration;
++use winc_preview::pdf::PageSize;
++
++/// 正向定位结果。目标和行框均从未旋转纸张左上角计量。
++#[derive(Debug, Clone, Copy)]
++pub struct Hit {
++    /// 从零开始的页号。
++    pub page: usize,
++    /// 基线上的目标。
++    pub at: (f32, f32),
++    /// 行框的左、上、右、下。
++    pub bounds: [f32; 4],
++}
++
++/// 反向定位返回的源位置。
++#[derive(Debug)]
++pub struct Source {
++    /// 源文件。
++    pub path: PathBuf,
++    /// 从 1 起。
++    pub line: usize,
++    /// 从 1 起，未记录列时为 1。
++    pub column: usize,
++}
++
++fn invoke(shell: &Shell, dir: &Path, args: &[OsString], cancel: &Cancel) -> Result<String, String> {
++    let program = shell.find("synctex").ok_or("SyncTeX CLI not found")?;
++    let mut cmd = shell.command(&program);
++    cmd.args(args)
++        .current_dir(dir)
++        .env_remove("SYNCTEX_EDITOR")
++        .env_remove("SYNCTEX_VIEWER")
++        .env("LC_NUMERIC", "C")
++        .stderr(std::process::Stdio::piped());
++    let result = process::run_limited(&mut cmd, vec![], Duration::from_secs(8), cancel, 1 << 20)
++        .map_err(|e| e.to_string())?;
++    if !result.status.success() {
++        return Err("SyncTeX failed".into());
++    }
++    Ok(winc_backend::local::decode_console_output(&result.stdout).into_owned())
++}
++
++fn field<'a>(record: &'a str, key: &str) -> Option<&'a str> {
++    record.lines().find_map(|line| {
++        let (k, v) = line.split_once(':')?;
++        (k == key).then(|| v.trim())
++    })
++}
++fn parse_hit(text: &str) -> Option<Hit> {
++    text.split("SyncTeX result begin")
++        .nth(1)?
++        .split("SyncTeX result end")
++        .next()?
++        .split("\nPage:")
++        .skip(1)
++        .find_map(|row| {
++            let page = row
++                .lines()
++                .next()?
++                .trim()
++                .parse::<usize>()
++                .ok()?
++                .checked_sub(1)?;
++            let number = |key: &str| {
++                field(row, key)?
++                    .parse::<f32>()
++                    .ok()
++                    .filter(|n| n.is_finite() && n.abs() < 1e7)
++            };
++            let (x, y) = (number("x")?, number("y")?);
++            let (left, bottom) = (number("h").unwrap_or(x), number("v").unwrap_or(y));
++            let width = number("W").unwrap_or(8.).abs().max(2.);
++            let height = number("H").unwrap_or(10.).abs().max(2.);
++            Some(Hit {
++                page,
++                at: (x, y),
++                bounds: [left, bottom - height, left + width, bottom],
++            })
++        })
++}
++fn parse_source(dir: &Path, text: &str) -> Option<Source> {
++    let body = text
++        .split("SyncTeX result begin")
++        .nth(1)?
++        .split("SyncTeX result end")
++        .next()?;
++    body.split("\nInput:").skip(1).find_map(|row| {
++        let path = row.lines().next()?.trim();
++        let line = field(row, "Line")?
++            .parse::<usize>()
++            .ok()
++            .filter(|v| *v > 0)?;
++        let column = field(row, "Column")
++            .and_then(|s| s.parse::<usize>().ok())
++            .unwrap_or(1)
++            .max(1);
++        Some(Source {
++            path: normalize(&dir.join(path)),
++            line,
++            column,
++        })
++    })
++}
++
++/// 在主文件目录执行 view，源行、列均从 1 起。
++/// # Errors
++/// 程序不可用、超时或没有匹配项。
++pub fn view(
++    shell: &Shell,
++    dir: &Path,
++    pdf: &Path,
++    source: &Source,
++    cancel: &Cancel,
++) -> Result<Hit, String> {
++    let mut input = OsString::from(format!("{}:{}:", source.line, source.column));
++    input.push(&source.path);
++    let out = invoke(
++        shell,
++        dir,
++        &["view".into(), "-i".into(), input, "-o".into(), pdf.into()],
++        cancel,
++    )?;
++    parse_hit(&out).ok_or_else(|| "SyncTeX: no PDF location".into())
++}
++
++/// 在主文件目录执行 edit。
++/// # Errors
++/// 程序不可用、超时或没有匹配项。
++pub fn edit(
++    shell: &Shell,
++    dir: &Path,
++    pdf: &Path,
++    page: usize,
++    point: (f32, f32),
++    cancel: &Cancel,
++) -> Result<Source, String> {
++    let mut output = OsString::from(format!("{}:{:.5}:{:.5}:", page + 1, point.0, point.1));
++    output.push(pdf);
++    let text = invoke(shell, dir, &["edit".into(), "-o".into(), output], cancel)?;
++    parse_source(dir, &text).ok_or_else(|| "SyncTeX: no source location".into())
++}
++
++/// 从页面点坐标换算到旋转后的显示区域比例。
++pub fn display(size: PageSize, rotation: u16, (x, y): (f32, f32)) -> (f32, f32) {
++    let (w, h) = (size.width as f32, size.height as f32);
++    match rotation {
++        90 => (1. - y / w, x / h),
++        180 => (1. - x / w, 1. - y / h),
++        270 => (y / w, 1. - x / h),
++        _ => (x / w, y / h),
++    }
++}
++/// 从显示区域比例还原未旋转的页面点坐标。
++pub fn paper(size: PageSize, rotation: u16, (u, v): (f32, f32)) -> (f32, f32) {
++    let (w, h) = (size.width as f32, size.height as f32);
++    match rotation {
++        90 => (v * h, (1. - u) * w),
++        180 => ((1. - u) * w, (1. - v) * h),
++        270 => ((1. - v) * h, u * w),
++        _ => (u * w, v * h),
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn latex_sync_transforms_are_reversible() {
++        for angle in [0, 90, 180, 270] {
++            let (width, height) = if angle % 180 == 0 {
++                (612., 792.)
++            } else {
++                (792., 612.)
++            };
++            let size = PageSize { width, height };
++            for original in [(0., 0.), (612., 792.), (57.25, 433.125)] {
++                let screen = display(size, angle, original);
++                let (x, y) = paper(size, angle, screen);
++                assert!((x - original.0).abs() < 0.001 && (y - original.1).abs() < 0.001);
++            }
++        }
++    }
++    #[test]
++    fn latex_sync_multiple_results_and_windows_paths() {
++        let hit=parse_hit("SyncTeX result begin\r\nPage:2\r\nx:11\ny:27\nh:4\nv:25\nW:12\nH:7\nPage:9\nx:0\ny:1\nSyncTeX result end").unwrap();
++        assert_eq!(hit.page, 1);
++        assert_eq!(hit.bounds, [4., 18., 16., 25.]);
++        let pos=parse_source(Path::new(""),"SyncTeX result begin\nInput:C:\\my dir\\a.tex\r\nLine:19\nColumn:-1\nInput:b.tex\nLine:2\nSyncTeX result end").unwrap();
++        assert_eq!(pos.path, Path::new("C:\\my dir\\a.tex"));
++        assert_eq!((pos.line, pos.column), (19, 1));
++        assert!(
++            parse_hit("SyncTeX result begin\nPage:1\nx:NaN\ny:1\nSyncTeX result end").is_none()
++        );
++    }
++}
+diff --git a/crates/winc-editor/tests/latex.rs b/crates/winc-editor/tests/latex.rs
+index 6767f8bf4c98fcd92d842415c17bd48723beddb0..8693a78e24f222d8d91a4d87011a78a3b2259cb2 100644
+--- a/crates/winc-editor/tests/latex.rs
++++ b/crates/winc-editor/tests/latex.rs
+@@ -70,3 +70,47 @@ fn real_latex_recipes_keep_last_good_pair() {
+     assert_eq!(pair(), old);
+     fs::remove_dir_all(project).unwrap();
+ }
++
++#[test]
++#[ignore = "Requires pdfLaTeX, SyncTeX and the platform PDF backend"]
++fn real_latex_sync_round_trip() {
++    use winc_editor::latex::sync;
++    let project = std::env::temp_dir().join(format!("winc sync {}", std::process::id()));
++    fs::create_dir(&project).unwrap();
++    fs::create_dir(project.join("src")).unwrap();
++    let root = project.join("main.tex");
++    let child = project.join("src/chapter.tex");
++    fs::write(&root,"\\documentclass{article}\n\\begin{document}\nOne\n\\newpage\n\\input{src/chapter}\n\\end{document}\n").unwrap();
++    fs::write(
++        &child,
++        "% !TEX root = ../main.tex\nHere is the second page.\n",
++    )
++    .unwrap();
++    let shell = Shell::with_vars(std::env::vars_os().collect());
++    let cancel = Cancel::default();
++    let (job, status) = Recipes::default()
++        .plan(&shell, &root, &project.join("output dir"), "pdfLaTeX")
++        .unwrap()
++        .run(&shell, &cancel, |_| {})
++        .unwrap()
++        .unwrap();
++    assert!(status.pdf);
++    let input = sync::Source {
++        path: child.clone(),
++        line: 2,
++        column: 4,
++    };
++    let hit = sync::view(&shell, &project, &job.pdf, &input, &cancel).unwrap();
++    assert_eq!(hit.page, 1);
++    let doc = winc_preview::pdf::Document::open(&job.pdf).unwrap();
++    assert_eq!(doc.pages().len(), 2);
++    assert_eq!(
++        winc_preview::pdf::rotations(&fs::read(&job.pdf).unwrap()),
++        vec![0, 0]
++    );
++    let pos = sync::edit(&shell, &project, &job.pdf, hit.page, hit.at, &cancel).unwrap();
++    assert_eq!(pos.path, child);
++    assert_eq!(pos.line, 2);
++    drop(doc);
++    fs::remove_dir_all(project).unwrap();
++}
+diff --git a/crates/winc-i18n/locales/en-US/preview.ftl b/crates/winc-i18n/locales/en-US/preview.ftl
+index e25785ed41023ae1eee1a53aef0c8bdca6ebe3d7..6f5f2ba45802599c0f362e075f8b0e6266d95fbf 100644
+--- a/crates/winc-i18n/locales/en-US/preview.ftl
++++ b/crates/winc-i18n/locales/en-US/preview.ftl
+@@ -218,3 +218,4 @@ preview-tool-link = Link
+ latex-recipe-confirm = Run these project commands and allow them on subsequent saves?
+ latex-recipe-build = Build now
+ latex-recipe-cancel = Cancel build
++latex-locate = Locate cursor in PDF
+diff --git a/crates/winc-i18n/locales/zh-CN/preview.ftl b/crates/winc-i18n/locales/zh-CN/preview.ftl
+index 8f84cc72310eca6755b5c0c9b70a0a13e3b34153..7fc095aef686426bc0fbdf555dc34e0906ee3705 100644
+--- a/crates/winc-i18n/locales/zh-CN/preview.ftl
++++ b/crates/winc-i18n/locales/zh-CN/preview.ftl
+@@ -211,3 +211,4 @@ preview-tool-link = 链接
+ latex-recipe-confirm = 按此配方执行项目命令并允许保存时重复执行吗？
+ latex-recipe-build = 立即编译
+ latex-recipe-cancel = 取消编译
++latex-locate = 在 PDF 中定位光标
+diff --git a/crates/winc-preview/src/pdf.rs b/crates/winc-preview/src/pdf.rs
+index 52b275775c47e28b75bedcad9600a3aa03d8b0af..8476770aa7fa3470299856b4d3b7e20dc60c33f3 100644
+--- a/crates/winc-preview/src/pdf.rs
++++ b/crates/winc-preview/src/pdf.rs
+@@ -13,7 +13,7 @@ use crate::image::Pixels;
+ 
+ mod objects;
+ mod outline;
+-pub use outline::{OutlineItem, outline, read_outline};
++pub use outline::{OutlineItem, outline, read_outline, rotations};
+ 
+ #[cfg(target_os = "macos")]
+ mod mac;
+diff --git a/crates/winc-preview/src/pdf/outline.rs b/crates/winc-preview/src/pdf/outline.rs
+index e70e16a9afcfc835488e72f3f7e9d2ec1d72b27b..d8acb9ac3203c54714b5c32616b8d87fc5062013 100644
+--- a/crates/winc-preview/src/pdf/outline.rs
++++ b/crates/winc-preview/src/pdf/outline.rs
+@@ -374,3 +374,20 @@ fn doc_char(b: u8) -> char {
+ 
+ #[cfg(test)]
+ mod tests;
++
++/// 取得页树中按顺序排列的顺时针旋转角度，包括从父节点继承的值。
++/// 仅 LaTeX 预览在后台调用。没有可读的页树时返回空表。
++pub fn rotations(bytes: &[u8]) -> Vec<u16> {
++    let Some(file) = File::open(bytes) else {
++        return Vec::new();
++    };
++    let Some(catalog) = file.resolve(file.trailer.get(b"Root")) else {
++        return Vec::new();
++    };
++    let pages = page_numbers(&file, &catalog);
++    let mut result = vec![0; pages.len()];
++    for page in pages.values() {
++        result[page.index] = page.rotate as u16;
++    }
++    result
++}
+diff --git a/latex-enhanced/SYNCTEX.md b/latex-enhanced/SYNCTEX.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..a6ce136fdd8121791be0004b201e713ffe1962e8
+--- /dev/null
++++ b/latex-enhanced/SYNCTEX.md
+@@ -0,0 +1,16 @@
++# 双向定位
++
++在主文件或章节中打开分栏预览，保存并等待编译成功。光标放在有排版内容的行，点右上角的配方菜单，选择“在 PDF 中定位光标”。背景进程查询当前文件、从 1 开始的行号和列号，滚到匹配页并高亮行框。框的精度取决于引擎记录的信息。
++
++从 PDF 返回时，按住 Ctrl 点击正文。在 macOS 还可以用 ⌘ 点击。源文件未打开时，Winc 通过原有的异步文件导航打开它。CLI 常返回 Column 为 -1，此时落到该行开头。点击空白可能命中相邻文本。未保存的改动尚未写入索引，会影响精度。
++
++## 定位过程
++
++- 以编译目录为工作目录。使用 PATH 上的 synctex，调用 view -i 行:列:源路径 -o PDF路径 或 edit -o 页:x:y:PDF路径。每个选项和值分别传递。避免继承 SYNCTEX_EDITOR 和 SYNCTEX_VIEWER 自动调用第三方程序。
++- 读不到 CLI 结果时，尝试 Winc 已读入内存的 SyncTeX 索引。连续滚动只访问内存索引。点击和命令查询在工作线程完成，最长 8 秒，最多读取 1 MiB 的标准输出。新查询会取消前一个，文档和 PDF 代次不符时不采纳结果。
++- CLI 的页码从 1 开始，点单位为 1/72 英寸，原点在未旋转页左上角。内部页码从 0 开始。点击命中取上一帧绘制后对齐物理像素的页面矩形，已包含滚动、缩略图栏、缩放过渡与设备比例。正向使用反向变换的逆操作，标记按页面比例绘制。
++- 旋转角取自 Winc 已有 PDF 页树解析器，支持继承的 0、90、180 和 270 度。无法读取页树时按 0 度。源文件和预览之间需要配套的 .synctex.gz。外部裁切、拼版或后处理引入的新原点、缩放和页面重排可能使索引失效。
++
++## 排查
++
++在主文件目录用 synctex view 复查带参数的源路径，确认输出目录有主文件同名的 PDF 和 SyncTeX。没有 CLI 时请从 TeX 发行版安装。普通 PDF 标签没有关联源项目，定位只对 TeX 标签内的预览生效。
+-- 
+2.56.1
+
+
+From c7289b8d4eeee0f1ac7378ca531413bbeedf8761 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Tue, 29 Dec 2026 23:01:53 -0800
+Subject: [PATCH 4/5] feat(preview): scope display palettes, fit-page zoom and
+ reload position to LaTeX
+
+---
+ crates/winc-app/src/app/preview/latex.rs      |  12 +-
+ .../winc-app/src/app/preview/latex/recipes.rs |  80 ++++++++
+ crates/winc-app/src/app/preview/pdf.rs        |  89 ++++++++-
+ .../src/app/snapshot/preview/latex.rs         |  36 ++++
+ crates/winc-app/src/view/preview/pdf.rs       |  27 ++-
+ crates/winc-editor/src/tools/latex.rs         |   1 +
+ crates/winc-editor/src/tools/latex/colors.rs  | 180 ++++++++++++++++++
+ crates/winc-editor/src/tools/latex/recipe.rs  |   5 +
+ crates/winc-i18n/locales/en-US/preview.ftl    |  11 ++
+ crates/winc-i18n/locales/zh-CN/preview.ftl    |  11 ++
+ latex-enhanced/PREVIEW.md                     |  23 +++
+ latex-enhanced/example/.winc/latex.json       |   8 +
+ 12 files changed, 472 insertions(+), 11 deletions(-)
+ create mode 100644 crates/winc-editor/src/tools/latex/colors.rs
+ create mode 100644 latex-enhanced/PREVIEW.md
+
+diff --git a/crates/winc-app/src/app/preview/latex.rs b/crates/winc-app/src/app/preview/latex.rs
+index 353714bfa7a012b975e9ce859790b6e30b1caa26..f1daf9e0e320562638faae556a36d4c856501e57 100644
+--- a/crates/winc-app/src/app/preview/latex.rs
++++ b/crates/winc-app/src/app/preview/latex.rs
+@@ -104,6 +104,7 @@ enum Refresh {
+ /// 一个文档的编译。
+ #[derive(Default)]
+ struct Build {
++    style: Option<latex::colors::Style>,
+     sync_dir: Option<PathBuf>,
+     rotations: Vec<u16>,
+     query: Option<(u64, Cancel)>,
+@@ -527,6 +528,9 @@ impl App {
+                 continue;
+             }
+             build.done = true;
++            if build.recipes.style != built.recipes.style {
++                build.style = None;
++            }
+             build.recipes = built.recipes;
+             if let Some(pair) = built.confirm
+                 && !latex.asked.contains(&pair)
+@@ -849,7 +853,13 @@ impl App {
+             return;
+         }
+         let key = (id, serial, doc.scroll_line.to_bits());
+-        if self.preview.pdf.synced == Some(key) {
++        // 仅 PDF 版本改变时由阅读位置恢复，避免跳回源码视口。
++        if self
++            .preview
++            .pdf
++            .synced
++            .is_some_and(|(old, _, line)| old == id && line == key.2)
++        {
+             return;
+         }
+         let Some(synctex) = (self.preview.latex.builds.get(&id)).and_then(|b| b.synctex.clone())
+diff --git a/crates/winc-app/src/app/preview/latex/recipes.rs b/crates/winc-app/src/app/preview/latex/recipes.rs
+index e3b5264169a5cd4f5f25288d5b2f9567d6828d5f..a1e997e0a06a6db36f5877cf1e57a800a6ca8c0c 100644
+--- a/crates/winc-app/src/app/preview/latex/recipes.rs
++++ b/crates/winc-app/src/app/preview/latex/recipes.rs
+@@ -1,8 +1,15 @@
+ //! 预览工具栏的可用操作。菜单持有打开时的配方，后台刷新不会改变选中项的含义。
+ use super::*;
++use winc_editor::latex::colors::{Scheme, Style};
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub(crate) enum LatexAction {
++    Scheme(Scheme),
++    Invert,
++    Preserve,
++    Brightness(u16),
++    FitPage,
++    FitWidth,
+     Locate,
+     Build,
+     Cancel,
+@@ -11,6 +18,22 @@ pub(crate) enum LatexAction {
+ impl LatexAction {
+     pub(in crate::app) fn label(&self) -> &str {
+         match self {
++            Self::Scheme(s) => match s {
++                Scheme::Theme => t!("latex-theme"),
++                Scheme::Original => t!("latex-original"),
++                Scheme::Dark => t!("latex-dark"),
++                Scheme::Sepia => "Sepia",
++                Scheme::Nord => "Nord",
++                Scheme::Solarized => "Solarized",
++                Scheme::Custom => t!("latex-custom"),
++            },
++            Self::Invert => t!("latex-invert"),
++            Self::Preserve => t!("latex-preserve"),
++            Self::Brightness(75) => t!("latex-dim"),
++            Self::Brightness(100) => t!("latex-normal"),
++            Self::Brightness(_) => t!("latex-bright"),
++            Self::FitPage => t!("latex-fit-page"),
++            Self::FitWidth => t!("latex-fit-width"),
+             Self::Locate => t!("latex-locate"),
+             Self::Build => t!("latex-recipe-build"),
+             Self::Cancel => t!("latex-recipe-cancel"),
+@@ -19,6 +42,33 @@ impl LatexAction {
+     }
+ }
+ impl App {
++    pub(crate) fn latex_style(&self) -> Option<Style> {
++        let (id, _, _) = self.latex_pdf()?;
++        let build = self.preview.latex.builds.get(&id)?;
++        Some(build.style.unwrap_or(build.recipes.style))
++    }
++    pub(in crate::app) fn show_tex_colors(&mut self) {
++        let Some((id, _, _)) = self.latex_pdf() else {
++            return;
++        };
++        let bar = self.preview.pdf.tools.rect;
++        let mut list = vec![LatexAction::FitWidth, LatexAction::FitPage];
++        list.extend(
++            [
++                Scheme::Theme,
++                Scheme::Original,
++                Scheme::Dark,
++                Scheme::Sepia,
++                Scheme::Nord,
++                Scheme::Solarized,
++                Scheme::Custom,
++            ]
++            .map(LatexAction::Scheme),
++        );
++        list.extend([LatexAction::Invert, LatexAction::Preserve]);
++        list.extend([75, 100, 125].map(LatexAction::Brightness));
++        self.open_context_menu(MenuTarget::LatexProblems(id, list.into()), (bar.x, bar.y));
++    }
+     fn latex_project(&self) -> Option<&Path> {
+         let (_, path) = self.latex_doc()?;
+         self.editor.root().or_else(|| path.parent())
+@@ -60,6 +110,10 @@ impl App {
+     }
+     pub(in crate::app) fn latex_action_checked(&self, action: &LatexAction) -> Option<bool> {
+         match action {
++            LatexAction::Scheme(s) => Some(self.latex_style()?.scheme == *s),
++            LatexAction::Invert => Some(self.latex_style()?.invert),
++            LatexAction::Preserve => Some(self.latex_style()?.preserve),
++            LatexAction::Brightness(n) => Some(self.latex_style()?.brightness == *n),
+             LatexAction::Recipe(name) => {
+                 Some(self.state.latex_recipe(self.latex_project()?) == name.as_deref())
+             }
+@@ -71,6 +125,32 @@ impl App {
+             return;
+         };
+         match action {
++            LatexAction::FitPage => return self.fit_tex_page(),
++            LatexAction::FitWidth => {
++                self.zoom_pdf(None, None);
++                return;
++            }
++            LatexAction::Scheme(_)
++            | LatexAction::Invert
++            | LatexAction::Preserve
++            | LatexAction::Brightness(_) => {
++                if let Some(build) = self.preview.latex.builds.get_mut(&id) {
++                    let style = build.style.get_or_insert(build.recipes.style);
++                    match action {
++                        LatexAction::Scheme(s) => {
++                            style.scheme = *s;
++                            style.brightness = 100;
++                            style.invert = false;
++                        }
++                        LatexAction::Brightness(n) => style.brightness = *n,
++                        LatexAction::Invert => style.invert = !style.invert,
++                        LatexAction::Preserve => style.preserve = !style.preserve,
++                        _ => {}
++                    }
++                }
++                self.request_redraw();
++                return;
++            }
+             LatexAction::Locate => {
+                 self.latex_query(None);
+                 return;
+diff --git a/crates/winc-app/src/app/preview/pdf.rs b/crates/winc-app/src/app/preview/pdf.rs
+index b9a635b5184226f24253baaa596c646639105435..9401e7b2aa48d682bb52e993bb6609134fa589f2 100644
+--- a/crates/winc-app/src/app/preview/pdf.rs
++++ b/crates/winc-app/src/app/preview/pdf.rs
+@@ -22,6 +22,13 @@ use crate::app::animation::{Clock, PDF_MOTION};
+ use crate::app::{App, UserEvent};
+ 
+ mod tools;
++use winc_editor::latex::colors::{Scheme, Style};
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum Paint {
++    Theme(DarkTheme),
++    Latex(Style),
++}
+ 
+ /// 方向键每次滚动的距离（逻辑像素）：约为正文三行的高度。
+ const ARROW_STEP: f32 = 48.0;
+@@ -193,6 +200,8 @@ pub(crate) enum PdfTool {
+     ZoomReset,
+     /// 放大一档。
+     ZoomIn,
++    /// 适应整页，仅 LaTeX 预览显示。
++    FitPage,
+     /// 在深色主题下切换页面是否按深色重着色（关闭时保持白底原色）。
+     Colors,
+ }
+@@ -214,7 +223,7 @@ struct Request {
+     width: u32,
+     height: u32,
+     thumb: bool,
+-    dark: Option<DarkTheme>,
++    dark: Option<Paint>,
+ }
+ 
+ /// 从排队的请求 `pending` 中取出最先要渲染的一个：在 `wanted`（当前需要的（页号，位图宽度）及其
+@@ -243,7 +252,7 @@ enum Done {
+         usize,
+         u32,
+         bool,
+-        Option<DarkTheme>,
++        Option<Paint>,
+         Result<Arc<Pixels>, String>,
+     ),
+     /// 读出的目录（书签）；没有目录、读不出来时为空。
+@@ -288,7 +297,10 @@ pub(crate) struct PdfPreview {
+     /// 同一文档是否正在重新打开：期间继续显示原来的页，不发渲染请求。
+     pub(super) reopening: bool,
+     /// 当前渲染所用的深色主题色（背景、前景）；浅色主题时为 `None`。
+-    dark_theme: Option<DarkTheme>,
++    dark_theme: Option<Paint>,
++    /// 临时使用独立的 TeX 缩放倍数，离开预览后还原普通 PDF 倍数。
++    reader_zoom: Option<f32>,
++    fit_page: Option<usize>,
+     /// 渲染失败的（页号，位图宽度）和原因：在页面上显示原因，不再重复请求；位图宽度改变（窗口
+     /// 缩放）或重新打开文档时重试。
+     pub failed: HashMap<(usize, u32), String>,
+@@ -350,6 +362,8 @@ impl Default for PdfPreview {
+             previous: HashMap::new(),
+             reopening: false,
+             dark_theme: None,
++            reader_zoom: None,
++            fit_page: None,
+             failed: HashMap::new(),
+             scroll: 0.0,
+             area: Rect::default(),
+@@ -402,8 +416,15 @@ impl PdfPreview {
+     pub(crate) fn sync_dark_theme(
+         &mut self,
+         theme: Option<(cpui_render::Color, cpui_render::Color)>,
++        style: Option<Style>,
+     ) {
+-        let theme = theme.map(|(bg, fg)| (theme_rgb(bg), theme_rgb(fg)));
++        let theme = theme.map(|(bg, fg)| Paint::Theme((theme_rgb(bg), theme_rgb(fg))));
++        let theme = match style {
++            None => theme,
++            Some(s) if s.scheme == Scheme::Theme && !s.invert && s.brightness == 100 => theme,
++            Some(s) if s.scheme == Scheme::Original && !s.invert && s.brightness == 100 => None,
++            Some(s) => Some(Paint::Latex(s)),
++        };
+         if self.dark_theme != theme {
+             self.dark_theme = theme;
+             self.rendered.clear();
+@@ -432,6 +453,10 @@ impl PdfPreview {
+ 
+     /// 结束渲染线程，释放各页的位图，回到没有文档的状态；当前文档的阅读位置记入 `places`。
+     fn reset(&mut self) {
++        self.fit_page = None;
++        if let Some(zoom) = self.reader_zoom.take() {
++            self.zoom = zoom;
++        }
+         self.tex_pages.clear();
+         self.tex_hit = None;
+         self.synced = None;
+@@ -577,6 +602,14 @@ impl PdfPreview {
+     /// 缩放过渡期间倍数逐帧变化，锚点处的内容保持不动。打开文档后首次排版时滚动到待恢复的
+     /// 阅读位置；每次排版后记下当前的阅读位置。绘制时调用。
+     pub(crate) fn lay_out(&mut self, pages: &[PageSize], width: f32) -> (Vec<Rect>, f32) {
++        if let Some(i) = self.fit_page
++            && let Some(page) = pages.get(i)
++        {
++            let widest = pages.iter().map(|p| p.width).fold(1.0, f64::max);
++            let height =
++                (width - 2. * PAD).clamp(1., MAX_PAGE_WIDTH) * (page.height / widest) as f32;
++            self.zoom = ((self.area.h - 2. * GAP).max(1.) / height.max(1.)).clamp(0.01, 1.);
++        }
+         let motion = self.zoom_motion;
+         let zoom = motion.map_or(self.zoom, |m| m.clock.between(m.from, self.zoom));
+         let (rects, content, height) = page_rects(pages, width, zoom);
+@@ -647,6 +680,7 @@ impl App {
+             return;
+         }
+         let path = path.to_path_buf();
++        let latex = self.latex_pdf().is_some();
+         let pdf = &mut self.preview.pdf;
+         // 同一文档的版本改变（磁盘上的文件被修改）时保留显示的内容和滚动位置。换文档时回到该
+         // 文件上次的阅读位置，本次运行中没有预览过的文件取上次记下的位置。
+@@ -671,6 +705,10 @@ impl App {
+             }
+         }
+         let pdf = &mut self.preview.pdf;
++        if latex && pdf.reader_zoom.is_none() {
++            pdf.reader_zoom = Some(pdf.zoom);
++            pdf.zoom = 1.0;
++        }
+         let (requests, queue) = mpsc::channel::<Request>();
+         pdf.requests = Some(requests);
+         let (generation, sender, wanted, proxy) = (
+@@ -730,8 +768,12 @@ impl App {
+                     let pixels = document
+                         .render(request.page, request.width, request.height)
+                         .map(|mut pixels| {
+-                            if let Some((bg, fg)) = request.dark {
+-                                recolor_dark_in_place(&mut pixels, bg, fg);
++                            match request.dark {
++                                Some(Paint::Theme((bg, fg))) => {
++                                    recolor_dark_in_place(&mut pixels, bg, fg)
++                                }
++                                Some(Paint::Latex(style)) => style.apply(&mut pixels.rgba),
++                                None => {}
+                             }
+                             Arc::new(pixels)
+                         });
+@@ -939,6 +981,7 @@ impl App {
+             .renderer
+             .as_ref()
+             .map_or(1.0, |renderer| renderer.scale());
++        self.preview.pdf.fit_page = None;
+         let old = self.preview.pdf.zoom;
+         let fits = |zoom: &f32| {
+             let (rects, ..) = page_rects(&pages, body.w, *zoom);
+@@ -1060,6 +1103,19 @@ impl App {
+         self.request_redraw();
+     }
+ 
++    pub(in crate::app) fn fit_tex_page(&mut self) {
++        if self.latex_pdf().is_none() {
++            return;
++        }
++        let pdf = &mut self.preview.pdf;
++        let page = pdf.page.map_or(pdf.current, |(i, _)| i);
++        pdf.fit_page = Some(page);
++        pdf.zoom_motion = None;
++        pdf.scroll_x = 0.;
++        pdf.restore = Some((page, 0.));
++        self.request_redraw();
++    }
++
+     /// 处理点击右下角工具栏上的按钮 `tool`。
+     pub(in crate::app) fn press_pdf_tool(&mut self, tool: PdfTool) {
+         match tool {
+@@ -1067,6 +1123,8 @@ impl App {
+             PdfTool::ZoomOut => drop(self.zoom_pdf(Some(false), None)),
+             PdfTool::ZoomReset => drop(self.zoom_pdf(None, None)),
+             PdfTool::ZoomIn => drop(self.zoom_pdf(Some(true), None)),
++            PdfTool::FitPage => self.fit_tex_page(),
++            PdfTool::Colors if self.latex_pdf().is_some() => self.show_tex_colors(),
+             PdfTool::Colors => self.toggle_pdf_colors(),
+         }
+     }
+@@ -1089,6 +1147,25 @@ impl App {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn latex_fit_page_and_reset_do_not_change_the_regular_reader() {
++        let mut pdf = PdfPreview::default();
++        pdf.area = Rect::new(0., 0., 700., 400.);
++        let pages = [PageSize {
++            width: 612.,
++            height: 792.,
++        }; 2];
++        pdf.reader_zoom = Some(1.25);
++        pdf.fit_page = Some(1);
++        let (rects, _) = pdf.lay_out(&pages, 700.);
++        assert!((rects[1].h - 368.).abs() < 0.01);
++        pdf.reset();
++        assert_eq!(pdf.zoom, 1.25);
++        assert!(pdf.fit_page.is_none());
++        pdf.sync_dark_theme(None, None);
++        assert_eq!(pdf.dark_theme, None);
++    }
++
+     #[test]
+     fn scroll_to_place_defers_until_layout_when_height_is_unset() {
+         let mut pdf = PdfPreview::default();
+diff --git a/crates/winc-app/src/app/snapshot/preview/latex.rs b/crates/winc-app/src/app/snapshot/preview/latex.rs
+index 3325b275ebf3e5b76068ccd7d686df1e64d28dca..2d1ee0d42e65c4096168f073a8908ba5835d0231 100644
+--- a/crates/winc-app/src/app/snapshot/preview/latex.rs
++++ b/crates/winc-app/src/app/snapshot/preview/latex.rs
+@@ -78,6 +78,42 @@ fn latex_split_real_preview_and_inverse_click() {
+         let d = a.editor.active().unwrap();
+         d.text().pos_to_line_col(d.selection.head).0 == 4
+     });
++    use winc_editor::latex::colors::Scheme;
++    let (_, pdf, serial) = app.latex_pdf().unwrap();
++    let path = pdf.to_owned();
++    let bytes = std::fs::read(&path).unwrap();
++    app.latex_action(&LatexAction::Scheme(Scheme::Nord));
++    paint(&mut app);
++    until(&mut app, |a| {
++        a.preview
++            .pdf
++            .rendered
++            .values()
++            .any(|px| px.rgba[..3] == [46, 52, 64])
++    });
++    assert_eq!(bytes, std::fs::read(&path).unwrap());
++    app.latex_action(&LatexAction::FitPage);
++    paint(&mut app);
++    assert!(app.preview.pdf.zoom <= 1.);
++    app.latex_action(&LatexAction::FitWidth);
++    assert_eq!(app.preview.pdf.zoom, 1.);
++    app.preview.pdf.zoom_motion = None;
++    app.preview.pdf.zoom = 1.5;
++    paint(&mut app);
++    app.preview.pdf.scroll_x = 30.;
++    assert!(app.preview.pdf.scroll_to_place(1, 0.08));
++    paint(&mut app);
++    let old = app.preview.pdf.scroll;
++    app.latex_action(&LatexAction::Build);
++    until(&mut app, |a| {
++        a.latex_pdf().is_some_and(|(_, _, n)| n != serial)
++            && !a.preview.pdf.rendered.is_empty()
++            && a.preview.pdf.tex_pages.iter().any(|(i, _)| *i == 1)
++    });
++    assert_eq!(app.latex_style().unwrap().scheme, Scheme::Nord);
++    assert_eq!(app.preview.pdf.zoom, 1.5);
++    assert!((app.preview.pdf.scroll - old).abs() < 1.);
++    assert_eq!(app.preview.pdf.scroll_x, 30.);
+     drop(app);
+     let _ = std::fs::remove_dir_all(dir);
+ }
+diff --git a/crates/winc-app/src/view/preview/pdf.rs b/crates/winc-app/src/view/preview/pdf.rs
+index 199c2a5684cf4b991e3d083cfd55aa12c420beb7..b0b5e7180fd57e6cb39a640409901c55762bd49f 100644
+--- a/crates/winc-app/src/view/preview/pdf.rs
++++ b/crates/winc-app/src/view/preview/pdf.rs
+@@ -50,10 +50,18 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
+         .active()
+         .is_some_and(|d| d.unsupported == Some(winc_editor::Unsupported::Pptx));
+     let dark_pages = p.dark && !app.state.pdf_original_colors && !is_pptx;
+-    let (border, bg) = (p.border, page_bg(p, dark_pages));
++    let style = app.latex_style();
++    let (border, mut bg) = (p.border, page_bg(p, dark_pages));
++    if let Some(s) = style
++        && s.scheme != winc_editor::latex::colors::Scheme::Theme
++    {
++        let mut px = [255; 4];
++        s.apply(&mut px);
++        bg = cpui_render::Color::hex(u32::from_be_bytes([0, px[0], px[1], px[2]]));
++    }
+     app.preview
+         .pdf
+-        .sync_dark_theme(dark_pages.then_some((p.editor_bg, p.text)));
++        .sync_dark_theme(dark_pages.then_some((p.editor_bg, p.text)), style);
+     let scale = frame.scale();
+     // 位图按物理像素对齐：位置和大小都取整到物理像素，绘制时不经插值，线条和文字保持清晰。
+     let snap = |v: f32| (v * scale).round() / scale;
+@@ -176,7 +184,11 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
+         frame,
+         body,
+         strip_fits.then_some(open),
+-        (app.palette.dark && !is_pptx).then_some(dark_pages),
++        if latex {
++            Some(style.is_some_and(|s| s != Default::default()))
++        } else {
++            (app.palette.dark && !is_pptx).then_some(dark_pages)
++        },
+     );
+     let owner = app.editor.active().map_or(0, |doc| doc.id.0);
+     let bar = crate::view::ScrollArea::Pdf;
+@@ -341,7 +353,12 @@ fn draw_toolbar(
+     let gap = TOOL_PAD * 2.0 + 1.0;
+     let toggle = if strip.is_some() { BUTTON + gap } else { 0.0 };
+     let color_toggle = if colors.is_some() { gap + BUTTON } else { 0.0 };
+-    let inner = toggle + BUTTON * 2.0 + PERCENT + color_toggle;
++    let extra = if app.latex_pdf().is_some() {
++        BUTTON
++    } else {
++        0.
++    };
++    let inner = toggle + BUTTON * 2.0 + PERCENT + color_toggle + extra;
+     let (w, h) = (inner + TOOL_PAD * 2.0, BUTTON + TOOL_PAD * 2.0);
+     // 位置取整：图标和文字各自对齐到整像素，外框不在整像素上时两者会上下错开。
+     let (x, y) = (body.right() - INSET - w, body.bottom() - INSET - h);
+@@ -386,6 +403,7 @@ fn paint_toolbar(
+         (PdfTool::ZoomOut, BUTTON, true),
+         (PdfTool::ZoomReset, PERCENT, true),
+         (PdfTool::ZoomIn, BUTTON, true),
++        (PdfTool::FitPage, BUTTON, app.latex_pdf().is_some()),
+         (PdfTool::Colors, BUTTON, colors.is_some()),
+     ];
+     for (tool, w, present) in tools {
+@@ -432,6 +450,7 @@ fn paint_toolbar(
+                 let at = (center.0 - tw / 2.0).round();
+                 frame.text(Font::ui(size), (at, baseline), &text, p.text, body);
+             }
++            PdfTool::FitPage => crate::icons::expand(frame, center, p.text_muted, body),
+             PdfTool::Colors => {
+                 let color = match (active, hovered) {
+                     (true, _) => p.accent,
+diff --git a/crates/winc-editor/src/tools/latex.rs b/crates/winc-editor/src/tools/latex.rs
+index b89d2b162c6cd2bb8c118bb5b896a454db276986..3d22cd03a742f21114fd03da2e726f2e3d40e024 100644
+--- a/crates/winc-editor/src/tools/latex.rs
++++ b/crates/winc-editor/src/tools/latex.rs
+@@ -1,5 +1,6 @@
+ //! 用本机的 TeX 编译 LaTeX 文档：找程序，判断主文件和引擎，运行编译并读出错误和进度。
+ 
++pub mod colors;
+ pub mod recipe;
+ pub mod sync;
+ 
+diff --git a/crates/winc-editor/src/tools/latex/colors.rs b/crates/winc-editor/src/tools/latex/colors.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..98d9e9b5fde557f2ce185366c2dd517b1c2ea380
+--- /dev/null
++++ b/crates/winc-editor/src/tools/latex/colors.rs
+@@ -0,0 +1,180 @@
++//! LaTeX 页面的显示选项。在渲染器输出的 RGBA 副本上工作。
++use winc_config::Json;
++
++/// 自定义颜色以外的预设。
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum Scheme {
++    /// 使用 Winc 原有主题策略。
++    #[default]
++    Theme,
++    /// PDF 原色。
++    Original,
++    /// 深灰底。
++    Dark,
++    /// 暖纸色。
++    Sepia,
++    /// 冷灰蓝。
++    Nord,
++    /// 浅色 Solarized。
++    Solarized,
++    /// 项目指定。
++    Custom,
++}
++/// 项目或当前预览的显示效果。
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct Style {
++    /// 纸张和文字颜色来源。
++    pub scheme: Scheme,
++    /// 自定义纸色。
++    pub background: [u8; 3],
++    /// 自定义墨色。
++    pub foreground: [u8; 3],
++    /// 输出明暗反转。
++    pub invert: bool,
++    /// 百分比。
++    pub brightness: u16,
++    /// 跳过彩色像素。
++    pub preserve: bool,
++}
++impl Default for Style {
++    fn default() -> Self {
++        Self {
++            scheme: Scheme::Theme,
++            background: [246, 242, 235],
++            foreground: [49, 46, 44],
++            invert: false,
++            brightness: 100,
++            preserve: true,
++        }
++    }
++}
++fn rgb(v: &Json) -> Result<[u8; 3], String> {
++    let value = v
++        .as_str()
++        .and_then(|s| s.strip_prefix('#'))
++        .filter(|v| v.len() == 6 && v.bytes().all(|c| c.is_ascii_hexdigit()))
++        .ok_or("Expected #RRGGBB")?;
++    let [_, r, g, b] = u32::from_str_radix(value, 16)
++        .map_err(|e| e.to_string())?
++        .to_be_bytes();
++    Ok([r, g, b])
++}
++impl Style {
++    pub(super) fn parse(json: &Json) -> Result<Self, String> {
++        let mut style = Self::default();
++        json.as_object().ok_or("Invalid preview")?;
++        if let Some(value) = json.get("scheme") {
++            style.scheme = match value.as_str() {
++                Some("theme") => Scheme::Theme,
++                Some("original") => Scheme::Original,
++                Some("dark") => Scheme::Dark,
++                Some("sepia") => Scheme::Sepia,
++                Some("nord") => Scheme::Nord,
++                Some("solarized") => Scheme::Solarized,
++                Some("custom") => Scheme::Custom,
++                _ => return Err("Invalid preview.scheme".into()),
++            };
++        }
++        if let Some(v) = json.get("background") {
++            style.background = rgb(v)?;
++        }
++        if let Some(v) = json.get("foreground") {
++            style.foreground = rgb(v)?;
++        }
++        if let Some(v) = json.get("invert") {
++            style.invert = v.as_bool().ok_or("Invalid invert")?;
++        }
++        if let Some(v) = json.get("preserveColors") {
++            style.preserve = v.as_bool().ok_or("Invalid preserveColors")?;
++        }
++        if let Some(v) = json.get("brightness") {
++            style.brightness = v
++                .as_number()
++                .filter(|n| n.fract() == 0. && (25.0..=200.0).contains(n))
++                .ok_or("Invalid brightness")? as u16;
++        }
++        Ok(style)
++    }
++    /// 返回纸色和墨色。
++    pub fn palette(self) -> ([u8; 3], [u8; 3]) {
++        match self.scheme {
++            Scheme::Original | Scheme::Theme => ([255; 3], [0; 3]),
++            Scheme::Dark => ([30, 32, 36], [230, 232, 237]),
++            Scheme::Sepia => ([248, 239, 216], [79, 57, 39]),
++            Scheme::Nord => ([46, 52, 64], [216, 222, 233]),
++            Scheme::Solarized => ([253, 246, 227], [88, 110, 117]),
++            Scheme::Custom => (self.background, self.foreground),
++        }
++    }
++    /// 在渲染线程内映射像素。具有明显色差的图表像素可保持原样。
++    pub fn apply(self, rgba: &mut [u8]) {
++        if matches!(self.scheme, Scheme::Original | Scheme::Theme)
++            && !self.invert
++            && self.brightness == 100
++        {
++            return;
++        }
++        let (paper, ink) = self.palette();
++        let table: [[u8; 3]; 256] = std::array::from_fn(|lum| {
++            std::array::from_fn(|i| {
++                let value =
++                    (lum * usize::from(paper[i]) + (255 - lum) * usize::from(ink[i]) + 127) / 255;
++                let value = if self.invert { 255 - value } else { value };
++                ((value * usize::from(self.brightness) + 50) / 100).min(255) as u8
++            })
++        });
++        for px in rgba.as_chunks_mut::<4>().0 {
++            let [r, g, b, _] = *px;
++            if self.preserve && r.max(g).max(b) - r.min(g).min(b) > 20 {
++                continue;
++            }
++            if matches!(self.scheme, Scheme::Original | Scheme::Theme) {
++                for i in 0..3 {
++                    px[i] = table[usize::from(px[i])][i];
++                }
++            } else {
++                let lum =
++                    (54 * usize::from(r) + 183 * usize::from(g) + 19 * usize::from(b) + 128) >> 8;
++                px[..3].copy_from_slice(&table[lum]);
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn latex_tints_leave_alpha_and_figures_alone() {
++        for scheme in [
++            Scheme::Sepia,
++            Scheme::Nord,
++            Scheme::Solarized,
++            Scheme::Custom,
++            Scheme::Dark,
++            Scheme::Original,
++        ] {
++            let style = Style {
++                scheme,
++                ..Style::default()
++            };
++            let mut pixels = [255, 255, 255, 125, 0, 0, 0, 23, 230, 42, 17, 255];
++            style.apply(&mut pixels);
++            let (bg, fg) = style.palette();
++            assert_eq!(pixels[..3], bg);
++            assert_eq!(pixels[4..7], fg);
++            assert_eq!(pixels[3], 125);
++            assert_eq!(pixels[7..], [23, 230, 42, 17, 255]);
++        }
++    }
++    #[test]
++    fn latex_preview_accepts_hex_colors_and_bounds_brightness() {
++        let style=Style::parse(&Json::parse(r##"{"scheme":"custom","background":"#FEEDD0","foreground":"#000000","brightness":50,"invert":true,"preserveColors":false}"##).unwrap()).unwrap();
++        assert_eq!(style.background, [254, 237, 208]);
++        let mut px = [0, 0, 0, 255];
++        style.apply(&mut px);
++        assert_eq!(px, [128, 128, 128, 255]);
++        assert!(Style::parse(&Json::parse(r#"{"brightness":201}"#).unwrap()).is_err());
++        assert!(Style::parse(&Json::parse(r##"{"background":"#ZZZZZZ"}"##).unwrap()).is_err());
++    }
++}
+diff --git a/crates/winc-editor/src/tools/latex/recipe.rs b/crates/winc-editor/src/tools/latex/recipe.rs
+index d0c663682d293616ca667138b87552900c87d5b5..fcdda735b225765747b4cec648f68fe216f8277b 100644
+--- a/crates/winc-editor/src/tools/latex/recipe.rs
++++ b/crates/winc-editor/src/tools/latex/recipe.rs
+@@ -12,6 +12,8 @@ pub const BUILTINS: [&str; 4] = ["latexmk", "pdfLaTeX", "XeLaTeX", "LuaLaTeX"];
+ /// 从 .winc/latex.json 读到的项目配方。
+ #[derive(Default, Debug)]
+ pub struct Recipes {
++    /// 仅用于显示的 PDF 配色。
++    pub style: super::colors::Style,
+     tools: BTreeMap<String, RunConfig>,
+     recipes: Vec<(String, Vec<String>)>,
+     out: Option<PathBuf>,
+@@ -68,6 +70,9 @@ impl Recipes {
+     fn parse(j: &Json) -> Result<Self, String> {
+         let mut config = Self::default();
+         j.as_object().ok_or("Expected an object")?;
++        if let Some(v) = j.get("preview") {
++            config.style = super::colors::Style::parse(v)?;
++        }
+         if let Some(v) = j.get("outDir") {
+             config.out = Some(
+                 winc_config::plugin::relative_path(
+diff --git a/crates/winc-i18n/locales/en-US/preview.ftl b/crates/winc-i18n/locales/en-US/preview.ftl
+index 6f5f2ba45802599c0f362e075f8b0e6266d95fbf..e74511da8eb63d32d2cfa2689f145cecb923746c 100644
+--- a/crates/winc-i18n/locales/en-US/preview.ftl
++++ b/crates/winc-i18n/locales/en-US/preview.ftl
+@@ -219,3 +219,14 @@ latex-recipe-confirm = Run these project commands and allow them on subsequent s
+ latex-recipe-build = Build now
+ latex-recipe-cancel = Cancel build
+ latex-locate = Locate cursor in PDF
++latex-theme = Follow Winc
++latex-original = Original
++latex-dark = Dark
++latex-custom = Custom colors
++latex-invert = Invert
++latex-preserve = Preserve color figures
++latex-dim = Brightness 75%
++latex-normal = Brightness 100%
++latex-bright = Brightness 125%
++latex-fit-page = Fit page
++latex-fit-width = Fit width
+diff --git a/crates/winc-i18n/locales/zh-CN/preview.ftl b/crates/winc-i18n/locales/zh-CN/preview.ftl
+index 7fc095aef686426bc0fbdf555dc34e0906ee3705..860cd2c38524911bfad7c98450a33f101a9f2407 100644
+--- a/crates/winc-i18n/locales/zh-CN/preview.ftl
++++ b/crates/winc-i18n/locales/zh-CN/preview.ftl
+@@ -212,3 +212,14 @@ latex-recipe-confirm = 按此配方执行项目命令并允许保存时重复执
+ latex-recipe-build = 立即编译
+ latex-recipe-cancel = 取消编译
+ latex-locate = 在 PDF 中定位光标
++latex-theme = 跟随 Winc
++latex-original = 原始配色
++latex-dark = 深色
++latex-custom = 自定义配色
++latex-invert = 反色
++latex-preserve = 保留彩色图表
++latex-dim = 亮度 75%
++latex-normal = 亮度 100%
++latex-bright = 亮度 125%
++latex-fit-page = 适应页面
++latex-fit-width = 适应宽度
+diff --git a/latex-enhanced/PREVIEW.md b/latex-enhanced/PREVIEW.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..35c4f7510c7c2ce80c28d392a2ebe2b8944b5da3
+--- /dev/null
++++ b/latex-enhanced/PREVIEW.md
+@@ -0,0 +1,23 @@
++# 原生 PDF 预览
++
++在本地 TeX 标签的分栏或预览模式下，将指针移到 PDF 右下角。工具栏从左到右依次是缩略图（空间允许时）、缩小、百分比、放大、适应整页、配色。点百分比回到 Winc 的适宽基准。配色菜单也提供适应宽度和适应页面。菜单中的预设与自定义颜色都只对当前 TeX 预览生效。
++
++- Winc 的 100% 表示适宽基准，页宽上限为 860 逻辑像素。整页按当前页高度缩小，保留页边距。点加减按钮或手势缩放后退出整页模式。
++- 右下角配色图标在浅色和深色主题下都可用。原始配色会清除反色和亮度偏移。切换其他配色时也会回到 100% 亮度。如需同时反色或调暗，先选择预设。
++- 保留彩色图表使用像素启发式判断，RGB 最大通道与最小通道差超过 20 时跳过处理。中性灰、低饱和度像素、照片阴影和图中文字仍可能变化。需要核对原色时选原始配色。
++- 同一文档重编译时保持页内比例、横向偏移、缩放和当前配色。文档页数变少时滚动范围会缩小。窗口内手动覆盖的配色随预览构建状态保留，重启后重新读取配置。
++- 单独打开 PDF 或 PPTX 使用原有工具栏和处理流程。在其他 PDF 插件中打开的页面由该插件管理。
++
++## 设置
++
++项目文件 .winc/latex.json 中的 preview 对象可省略。修改后用“立即编译”载入。见[项目示例](example/.winc/latex.json)。
++
++| 键 | 值 |
++|---|---|
++| scheme | theme（默认跟随 Winc）、original、dark、sepia、nord、solarized、custom |
++| foreground、background | custom 的墨色和纸色，格式 #RRGGBB |
++| brightness | 25 至 200 的整数，默认 100。工具栏快捷值 75、100、125 |
++| invert | 默认 false，亮度处理前对颜色反相 |
++| preserveColors | 默认 true，保留明显带颜色的像素 |
++
++颜色映射发生在系统渲染器输出的内存位图上。主题或参数变化会失效旧位图，包括缩略图。晚到的输出要同时匹配渲染代次和颜色设置，页面文件不会被写回。
+diff --git a/latex-enhanced/example/.winc/latex.json b/latex-enhanced/example/.winc/latex.json
+index e818c183332a70e34e95117494e0ec3b592858e6..ca910260c153d6e765b1b2d18d222b3e70239c2d 100644
+--- a/latex-enhanced/example/.winc/latex.json
++++ b/latex-enhanced/example/.winc/latex.json
+@@ -1,6 +1,14 @@
+ {
+   "outDir": "build",
+   "autoBuild": true,
++  "preview": {
++    "scheme": "custom",
++    "background": "#F7F0DC",
++    "foreground": "#45372E",
++    "preserveColors": true,
++    "brightness": 100,
++    "invert": false
++  },
+   "tools": [
+     {
+       "name": "pdf-pass",
+-- 
+2.56.1
+
+
+From 7a52eb8251aead3e12a86092c257819f4475694a Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Tue, 29 Dec 2026 23:14:08 -0800
+Subject: [PATCH 5/5] feat(latex): resolve nested projects and verify
+ permissions, plugin compatibility and preview isolation
+
+---
+ README.zh-CN.md                               |   2 +
+ crates/winc-app/src/app/preview/latex.rs      | 180 ++++++++++++++----
+ .../winc-app/src/app/preview/latex/plugin.rs  |   3 +-
+ crates/winc-app/src/app/preview/pdf.rs        |  15 +-
+ .../src/app/snapshot/preview/latex.rs         | 153 ++++++++++++++-
+ .../app/snapshot/settings/plugins/commands.rs |  49 +++++
+ crates/winc-editor/src/tools/latex.rs         |  97 +++++++---
+ crates/winc-editor/src/tools/latex/sync.rs    |   2 +-
+ crates/winc-editor/src/tools/latex/tests.rs   |  37 ++++
+ crates/winc-editor/tests/latex.rs             |  14 +-
+ latex-enhanced/DEVELOPMENT.md                 |  70 +++++++
+ latex-enhanced/README.md                      |  53 ++++++
+ latex-enhanced/TEST-REPORT.md                 |  46 +++++
+ latex-enhanced/example/.gitignore             |   1 +
+ latex-enhanced/example/chapters/intro.tex     |  14 ++
+ latex-enhanced/example/main.tex               |   9 +
+ latex-enhanced/example/parts/details.tex      |  10 +
+ latex-enhanced/texlab_smoke.py                |  67 +++++++
+ 18 files changed, 753 insertions(+), 69 deletions(-)
+ create mode 100644 latex-enhanced/DEVELOPMENT.md
+ create mode 100644 latex-enhanced/README.md
+ create mode 100644 latex-enhanced/TEST-REPORT.md
+ create mode 100644 latex-enhanced/example/.gitignore
+ create mode 100644 latex-enhanced/example/chapters/intro.tex
+ create mode 100644 latex-enhanced/example/main.tex
+ create mode 100644 latex-enhanced/example/parts/details.tex
+ create mode 100644 latex-enhanced/texlab_smoke.py
+
+diff --git a/README.zh-CN.md b/README.zh-CN.md
+index 304f6ce43412d3055d0013e2f154a87c0544a2ae..9a10dc5d2b7b2a532861a8d030b3e19c92aad4d2 100644
+--- a/README.zh-CN.md
++++ b/README.zh-CN.md
+@@ -28,6 +28,8 @@
+ 
+ ## 概述
+ 
++本分支包含 [Winc LaTeX Enhanced](latex-enhanced/README.md)。安装说明、可运行的多文件示例和测试报告见该目录。
++
+ winc 是以 Rust 和自研界面库 [CPUI](https://github.com/DEEIX-AI/cpui) 构建的桌面编辑器：约 0.1 秒启动，打开大文件也保持轻量，每一次输入和滚动都即时响应。
+ 
+ Winc 读作 /wɪŋk/，同 wink（眨眼）。
+diff --git a/crates/winc-app/src/app/preview/latex.rs b/crates/winc-app/src/app/preview/latex.rs
+index f1daf9e0e320562638faae556a36d4c856501e57..f0bab153935a01a048a8fa880a7a0d9e17ab173d 100644
+--- a/crates/winc-app/src/app/preview/latex.rs
++++ b/crates/winc-app/src/app/preview/latex.rs
+@@ -26,7 +26,7 @@ pub(crate) use focus::paragraph_lines;
+ use plugin::Shared;
+ 
+ /// 找主文件时向上看的目录层数。
+-const ROOT_SEARCH_DEPTH: usize = 3;
++const ROOT_SEARCH_DEPTH: usize = 12;
+ /// 找主文件时读的 `.tex` 文件最大字节数。
+ const MAX_CANDIDATE_BYTES: usize = 1 << 20;
+ /// 错误列表的菜单最多列出的项数。
+@@ -79,10 +79,10 @@ impl Default for LatexBuilds {
+ impl LatexBuilds {
+     /// 取消文档 `id` 的编译并丢掉结果。
+     pub(crate) fn forget(&mut self, id: DocumentId) {
+-        if let Some(build) = self.builds.remove(&id)
+-            && let Some((_, cancel)) = build.running
+-        {
+-            cancel.cancel();
++        if let Some(build) = self.builds.remove(&id) {
++            for (_, cancel) in [build.running, build.query].into_iter().flatten() {
++                cancel.cancel();
++            }
+         }
+     }
+ 
+@@ -321,9 +321,13 @@ impl App {
+                 (None, Some(Err(_))) if recipe.is_none() => None,
+                 (shared, tool) => {
+                     let text = rope.to_string();
+-                    let root = latex::root_of(&path, &text, &[]).or_else(|| {
+-                        latex::root_of(&path, &text, &candidates(&path, folder.as_deref()))
+-                    });
++                    let root = match resolve_root(&path, &text, folder.as_deref()) {
++                        Ok(root) => root,
++                        Err(e) => {
++                            error = Some(e);
++                            None
++                        }
++                    };
+                     root.and_then(|root| {
+                         // 命令的参数和工作目录都取决于主文件。在界面线程重新展开前不编译。
+                         if shared.as_ref().is_some_and(|s| s.job.root != root) {
+@@ -478,7 +482,7 @@ impl App {
+     pub(crate) fn poll_latex(&mut self) {
+         let latex = &mut self.preview.latex;
+         let mut changed = false;
+-        let mut located = None;
++        let mut located = Vec::new();
+         let mut ask = None;
+         let mut confirm = None;
+         while let Ok(done) = latex.receiver.try_recv() {
+@@ -502,7 +506,7 @@ impl App {
+                     continue;
+                 }
+                 Done::Located(reply) => {
+-                    located = Some(reply);
++                    located.push(reply);
+                     continue;
+                 }
+                 Done::Built(built) => *built,
+@@ -568,7 +572,7 @@ impl App {
+         if changed {
+             self.request_redraw();
+         }
+-        if let Some(reply) = located {
++        for reply in located {
+             self.latex_located(reply);
+         }
+         if let Some((doc, (key, token))) = confirm {
+@@ -1026,37 +1030,110 @@ fn read_shared(job: Job) -> (Job, Compiled, Option<ProjectRcFile>) {
+     (job, compiled, None)
+ }
+ 
+-/// 返回 `path` 所在目录和往上几层里的 `.tex` 文件和原文，不出打开的目录 `folder`。
+-#[allow(
+-    clippy::disallowed_methods,
+-    reason = "编译只在本机进行，见 `latex::compiles_here`"
+-)]
+-fn candidates(path: &Path, folder: Option<&Path>) -> Vec<(PathBuf, String)> {
+-    let mut out = Vec::new();
+-    let mut dir = path.parent();
+-    for _ in 0..ROOT_SEARCH_DEPTH {
+-        let Some(here) = dir else {
+-            break;
+-        };
+-        for entry in std::fs::read_dir(here).into_iter().flatten().flatten() {
+-            let file = entry.path();
+-            let tex = file
++/// 注释优先。仅在目标仍有注释时沿链查找，限制深度并检测环。
++fn resolve_root(file: &Path, text: &str, folder: Option<&Path>) -> Result<Option<PathBuf>, String> {
++    if let Some(mut root) = latex::magic_root(file, text) {
++        let mut seen = std::collections::HashSet::new();
++        for _ in 0..16 {
++            if !seen.insert(root.clone()) {
++                return Err("Cyclic % !TEX root".into());
++            }
++            if !root
+                 .extension()
+-                .is_some_and(|e| e.eq_ignore_ascii_case("tex"));
+-            if tex
+-                && file != path
+-                && entry
+-                    .metadata()
+-                    .is_ok_and(|m| m.len() as usize <= MAX_CANDIDATE_BYTES)
+-                && let Ok(text) = std::fs::read_to_string(&file)
++                .is_some_and(|e| e.eq_ignore_ascii_case("tex") || e.eq_ignore_ascii_case("ltx"))
++                || !latex::compiles_here(&root)
+             {
+-                out.push((file, text));
++                return Err(format!("Invalid TeX root: {}", root.display()));
++            }
++            let header = read_tex(&root, 65536)
++                .ok_or_else(|| format!("Cannot read TeX root: {}", root.display()))?;
++            let Some(next) = latex::magic_root(&root, &header) else {
++                return Ok(Some(root));
++            };
++            if next == root {
++                return Ok(Some(root));
+             }
++            root = next;
+         }
+-        if folder.is_some_and(|f| here == f) {
++        return Err("Too many % !TEX root directives".into());
++    }
++    Ok(latex::root_of(file, text, &[])
++        .or_else(|| latex::root_of(file, text, &candidates(file, folder))))
++}
++
++#[allow(clippy::disallowed_methods, reason = "仅后台读取本机 TeX 项目")]
++fn read_tex(path: &Path, limit: usize) -> Option<String> {
++    use std::io::Read;
++    if !std::fs::metadata(path).ok()?.is_file() {
++        return None;
++    }
++    let mut bytes = Vec::new();
++    std::fs::File::open(path)
++        .ok()?
++        .take(limit as u64)
++        .read_to_end(&mut bytes)
++        .ok()?;
++    Some(String::from_utf8_lossy(&bytes).into_owned())
++}
++
++/// 按距离和文件名确定候选顺序，沿显式引用访问同一项目中的兄弟目录。
++#[allow(clippy::disallowed_methods, reason = "仅后台读取本机 TeX 项目")]
++fn candidates(path: &Path, folder: Option<&Path>) -> Vec<(PathBuf, String)> {
++    use std::collections::{HashSet, VecDeque};
++    let mut queue = VecDeque::new();
++    let mut limit = path.parent();
++    let depth = if folder.is_some() {
++        ROOT_SEARCH_DEPTH
++    } else {
++        3
++    };
++    for here in path.ancestors().skip(1).take(depth) {
++        if folder.is_some_and(|p| !here.starts_with(p)) {
++            break;
++        }
++        if here.parent().is_none() && folder != Some(here) {
++            break;
++        }
++        limit = Some(here);
++        let mut files: Vec<_> = std::fs::read_dir(here)
++            .into_iter()
++            .flatten()
++            .flatten()
++            .take(4096)
++            .map(|entry| entry.path())
++            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("tex")))
++            .collect();
++        files.sort();
++        queue.extend(files);
++        if Some(here) == folder || folder.is_none() && queue.len() > 128 {
+             break;
+         }
+-        dir = here.parent();
++    }
++    let mut out = Vec::new();
++    let mut seen = HashSet::from([path.to_owned()]);
++    let mut bytes = 0;
++    while let Some(file) = queue.pop_front() {
++        if seen.len() > 256 || bytes >= 8 << 20 {
++            break;
++        }
++        if !seen.insert(file.clone())
++            || !limit.is_some_and(|dir| file.starts_with(dir))
++            || !file
++                .extension()
++                .is_some_and(|e| e.eq_ignore_ascii_case("tex"))
++            || !std::fs::symlink_metadata(&file)
++                .is_ok_and(|m| m.is_file() && m.len() <= MAX_CANDIDATE_BYTES as u64)
++        {
++            continue;
++        }
++        let Some(text) = read_tex(&file, MAX_CANDIDATE_BYTES) else {
++            continue;
++        };
++        bytes += text.len();
++        if let Some(base) = file.parent() {
++            queue.extend(latex::inputs(base, &text).into_iter().take(256));
++        }
++        out.push((file, text));
+     }
+     out
+ }
+@@ -1086,3 +1163,34 @@ fn problem_place(problem: &Problem) -> String {
+         (None, None) => String::new(),
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn latex_project_with_sibling_directories_and_root_cycles() {
++        let folder = std::env::temp_dir().join(format!("winc-latex-nested-{}", std::process::id()));
++        std::fs::create_dir(&folder).unwrap();
++        let file = folder.join("parts/intro.tex");
++        let section = folder.join("chapters/chapter.tex");
++        let root = folder.join("main.tex");
++        std::fs::create_dir(folder.join("parts")).unwrap();
++        std::fs::create_dir(folder.join("chapters")).unwrap();
++        std::fs::write(&root, "\\documentclass{article}\n\\input{chapters/chapter}").unwrap();
++        std::fs::write(&section, "\\input{parts/intro}").unwrap();
++        std::fs::write(&file, "text").unwrap();
++        assert_eq!(
++            resolve_root(&file, "text", Some(&folder)).unwrap().unwrap(),
++            root
++        );
++        let magic = "% !TEX root = ../chapters/chapter";
++        std::fs::write(&section, "% !TEX root = ../main.tex").unwrap();
++        assert_eq!(
++            resolve_root(&file, magic, Some(&folder)).unwrap().unwrap(),
++            root
++        );
++        std::fs::write(&root, "% !TEX root = chapters/chapter").unwrap();
++        assert!(resolve_root(&file, magic, Some(&folder)).is_err());
++        std::fs::remove_dir_all(folder).unwrap();
++    }
++}
+diff --git a/crates/winc-app/src/app/preview/latex/plugin.rs b/crates/winc-app/src/app/preview/latex/plugin.rs
+index 77d925724a7fb67056de9dc93246ca30f8d229b3..a9dc7b00eb44a11fe483726ed86c92bf676bc0de 100644
+--- a/crates/winc-app/src/app/preview/latex/plugin.rs
++++ b/crates/winc-app/src/app/preview/latex/plugin.rs
+@@ -74,7 +74,8 @@ impl App {
+     /// 返回插件编译主文件 `root` 的命令，没有这样的插件时为 `None`。
+     pub(in crate::app) fn latex_shared(&mut self, root: &Path) -> Option<Shared> {
+         let command = (self.plugin_commands().iter())
+-            .find(|command| builds_pdf(command))?
++            .filter(|command| builds_pdf(command))
++            .min_by_key(|command| command.plugin_id != "winc.latex")?
+             .clone();
+         let target = PluginTarget::File(root);
+         let (entry, background) =
+diff --git a/crates/winc-app/src/app/preview/pdf.rs b/crates/winc-app/src/app/preview/pdf.rs
+index 9401e7b2aa48d682bb52e993bb6609134fa589f2..fa98dca63e82f824150458abb5710c53e361c716 100644
+--- a/crates/winc-app/src/app/preview/pdf.rs
++++ b/crates/winc-app/src/app/preview/pdf.rs
+@@ -332,8 +332,9 @@ pub(crate) struct PdfPreview {
+     pub(crate) tools: tools::Tools,
+     /// 使用上帧实际绘制的矩形命中，含动画插值和 DPI 取整。
+     pub(crate) tex_pages: Vec<(usize, Rect)>,
+-    /// LaTeX 分栏上一次对齐时的（文档、PDF 的序号、左侧的滚动位置）。换文档时保留。
++    /// 定位到的页码和页面内的高亮区域。
+     pub(crate) tex_hit: Option<(usize, Rect)>,
++    /// LaTeX 分栏上一次对齐时的（文档、PDF 的序号、左侧的滚动位置）。
+     pub(super) synced: Option<(DocumentId, u64, u64)>,
+     /// 右上角 LaTeX 编译状态的宽度（逻辑像素），没有显示时为 `None`。换文档时保留。
+     pub(super) status_width: Option<f32>,
+@@ -422,6 +423,18 @@ impl PdfPreview {
+         let theme = match style {
+             None => theme,
+             Some(s) if s.scheme == Scheme::Theme && !s.invert && s.brightness == 100 => theme,
++            Some(s) if s.scheme == Scheme::Theme => {
++                if let Some(Paint::Theme((background, foreground))) = theme {
++                    Some(Paint::Latex(Style {
++                        scheme: Scheme::Custom,
++                        background,
++                        foreground,
++                        ..s
++                    }))
++                } else {
++                    Some(Paint::Latex(s))
++                }
++            }
+             Some(s) if s.scheme == Scheme::Original && !s.invert && s.brightness == 100 => None,
+             Some(s) => Some(Paint::Latex(s)),
+         };
+diff --git a/crates/winc-app/src/app/snapshot/preview/latex.rs b/crates/winc-app/src/app/snapshot/preview/latex.rs
+index 2d1ee0d42e65c4096168f073a8908ba5835d0231..e25d10f3abe8a7d5b1a814aedc97bcb52a39fd73 100644
+--- a/crates/winc-app/src/app/snapshot/preview/latex.rs
++++ b/crates/winc-app/src/app/snapshot/preview/latex.rs
+@@ -73,7 +73,9 @@ fn latex_split_real_preview_and_inverse_click() {
+         rect.y + rect.h * (hit.y + hit.h * 0.5),
+     );
+     app.editor.active_mut().unwrap().selection = winc_core::Selection::point(0);
+-    assert!(app.latex_source_at(x, y));
++    app.pointer.modifiers = winit::keyboard::ModifiersState::CONTROL;
++    click(&mut app, (x, y));
++    app.pointer.modifiers = winit::keyboard::ModifiersState::empty();
+     until(&mut app, |a| {
+         let d = a.editor.active().unwrap();
+         d.text().pos_to_line_col(d.selection.head).0 == 4
+@@ -92,6 +94,8 @@ fn latex_split_real_preview_and_inverse_click() {
+             .any(|px| px.rgba[..3] == [46, 52, 64])
+     });
+     assert_eq!(bytes, std::fs::read(&path).unwrap());
++    app.reveal_pdf_tools();
++    shoot_if_asked(&mut app, "latex-nord");
+     app.latex_action(&LatexAction::FitPage);
+     paint(&mut app);
+     assert!(app.preview.pdf.zoom <= 1.);
+@@ -114,6 +118,153 @@ fn latex_split_real_preview_and_inverse_click() {
+     assert_eq!(app.preview.pdf.zoom, 1.5);
+     assert!((app.preview.pdf.scroll - old).abs() < 1.);
+     assert_eq!(app.preview.pdf.scroll_x, 30.);
++    // 在同一窗口正常打开另一份 PDF。检查工具栏、原色和阅读缩放。
++    let plain = dir.join("plain.pdf");
++    std::fs::copy(&path, &plain).unwrap();
++    app.open_path(&plain);
++    app.advance_previews();
++    paint(&mut app);
++    until(&mut app, |a| {
++        a.preview
++            .pdf
++            .rendered
++            .values()
++            .any(|p| p.rgba[..3] == [255; 3])
++    });
++    assert!(app.latex_style().is_none());
++    assert_eq!(app.preview.pdf.zoom, 1.);
++    assert!(app.preview.pdf.tex_pages.is_empty());
++    assert!(app.preview.pdf.tex_hit.is_none());
++    drop(app);
++    let _ = std::fs::remove_dir_all(dir);
++}
++
++#[test]
++#[ignore = "Requires pdflatex and synctex"]
++fn latex_project_recipe_waits_for_approval_and_rechecks_changes() {
++    use std::time::{Duration, Instant};
++    use winc_editor::latex::recipe::Recipes;
++    let dir = sample_folder("latex-trust");
++    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../latex-enhanced/example");
++    for relative in [
++        ".winc/latex.json",
++        "main.tex",
++        "chapters/intro.tex",
++        "parts/details.tex",
++    ] {
++        let target = dir.join(relative);
++        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
++        std::fs::copy(example.join(relative), target).unwrap();
++    }
++    let config = dir.join(".winc/latex.json");
++    let sample = std::fs::read_to_string(&config).unwrap();
++    let file = dir.join("main.tex");
++    let child = dir.join("parts/details.tex");
++    let mut app = app_with(&dir, false);
++    app.open_path(&child);
++    app.format.formatter = winc_editor::format::Formatter::with_vars(std::env::vars_os().collect());
++    app.set_preview_mode(PreviewMode::Split);
++    let id = app.editor.active().unwrap().id;
++    let action = LatexAction::Recipe(Some("Two passes".into()));
++    let wait = |app: &mut App| {
++        let start = Instant::now();
++        while app.overlays.alert.is_none() {
++            app.poll_latex();
++            assert!(
++                start.elapsed() < Duration::from_secs(10),
++                "{:?}",
++                app.latex_status_tip()
++            );
++            std::thread::sleep(Duration::from_millis(10));
++        }
++    };
++    app.latex_action(&action);
++    wait(&mut app);
++    assert!(!dir.join("build").exists());
++    app.overlays.alert = None;
++    let token = Recipes::read(&dir)
++        .unwrap()
++        .plan(app.format.formatter.shell(), &file, &dir, "Two passes")
++        .unwrap()
++        .approval()
++        .unwrap();
++    app.latex_rc_approved(id, &config, &token);
++    let start = Instant::now();
++    while app.latex_pdf().is_none() {
++        app.poll_latex();
++        assert!(
++            start.elapsed() < Duration::from_secs(20),
++            "{:?}",
++            app.latex_status_tip()
++        );
++        std::thread::sleep(Duration::from_millis(10));
++    }
++    let output = dir.join("build/main.pdf");
++    assert_eq!(app.latex_pdf().unwrap().1, output);
++    let log = std::fs::read_to_string(dir.join("build/main.log")).unwrap();
++    assert!(!log.contains("undefined references"));
++    let serial = app.latex_pdf().unwrap().2;
++    if std::env::var_os("WINC_SNAPSHOT_DIR").is_some() {
++        let frame = Instant::now();
++        while !app
++            .preview
++            .pdf
++            .rendered
++            .values()
++            .any(|px| px.rgba[..3] == [247, 240, 220])
++        {
++            app.advance_previews();
++            paint(&mut app);
++            assert!(frame.elapsed() < Duration::from_secs(20));
++            std::thread::sleep(Duration::from_millis(12));
++        }
++        app.reveal_pdf_tools();
++        shoot_if_asked(&mut app, "latex-example");
++    }
++    // 第一次保存发起一次构建，其余保存合并为一次跟进。
++    for _ in 0..8 {
++        app.latex_saved(id);
++    }
++    while app.latex_pdf().unwrap().2 < serial + 2 || app.latex_status().is_some() {
++        app.poll_latex();
++        app.advance_latex();
++        assert!(
++            start.elapsed() < Duration::from_secs(30),
++            "{:?}",
++            app.latex_status_tip()
++        );
++        std::thread::sleep(Duration::from_millis(10));
++    }
++    assert_eq!(app.latex_pdf().unwrap().2, serial + 2);
++    let old = std::fs::read(&output).unwrap();
++    let chapter = dir.join("chapters/intro.tex");
++    std::fs::write(&chapter, "% error in sibling\n\\missingControlSequence\n").unwrap();
++    app.latex_saved(id);
++    while app.latex_problem_count() == 0 {
++        app.poll_latex();
++        assert!(
++            start.elapsed() < Duration::from_secs(40),
++            "{:?}",
++            app.latex_status_tip()
++        );
++        std::thread::sleep(Duration::from_millis(10));
++    }
++    assert_eq!(std::fs::read(&output).unwrap(), old);
++    assert!(
++        app.latex_problem_label(0)
++            .subtitle
++            .as_deref()
++            .unwrap()
++            .ends_with("intro.tex:2")
++    );
++    std::fs::write(
++        &config,
++        sample.replace("-no-shell-escape", "-halt-on-error"),
++    )
++    .unwrap();
++    app.latex_action(&action);
++    wait(&mut app);
++    assert_eq!(std::fs::read(&output).unwrap(), old);
+     drop(app);
+     let _ = std::fs::remove_dir_all(dir);
+ }
+diff --git a/crates/winc-app/src/app/snapshot/settings/plugins/commands.rs b/crates/winc-app/src/app/snapshot/settings/plugins/commands.rs
+index b80f8bfead6b290d0eb9fa5a432e8c1e8a2b8877..75a408e77393969bec301f44a96f6574a806955b 100644
+--- a/crates/winc-app/src/app/snapshot/settings/plugins/commands.rs
++++ b/crates/winc-app/src/app/snapshot/settings/plugins/commands.rs
+@@ -469,3 +469,52 @@ fn latex_preview_shares_the_output_of_the_plugin() {
+     finish(&mut app, "");
+     assert!(!app.latex_shared(&path).unwrap().busy);
+ }
++
++#[test]
++#[ignore = "WINC_LATEX_PLUGIN points to the official plugins/latex folder"]
++fn latex_official_manifest_preserves_commands_and_texlab() {
++    let source = std::path::PathBuf::from(std::env::var_os("WINC_LATEX_PLUGIN").unwrap());
++    let dir = sample_folder("latex-official-manifest");
++    let file = dir.join("main.tex");
++    std::fs::write(&file, "\\documentclass{article}").unwrap();
++    let manifest = std::fs::read_to_string(source.join("plugin.json")).unwrap();
++    let plugin = winc_config::plugin::Plugin::parse(&manifest, "0.4.0").unwrap();
++    assert!(plugin.compatible);
++    assert_eq!(plugin.id, "winc.latex");
++    assert_eq!(plugin.language_servers[0].command, "texlab");
++    assert_eq!(
++        plugin
++            .commands
++            .iter()
++            .map(|cmd| cmd.id.as_str())
++            .collect::<Vec<_>>(),
++        ["build-pdf", "watch", "clean"]
++    );
++    assert!(plugin.commands.iter().all(|cmd| !cmd.shell));
++    let installed = dir.join("plugins/winc.latex");
++    for name in [
++        "plugin.json",
++        "icons/build.svg",
++        "locales/en-US.json",
++        "locales/zh-CN.json",
++    ] {
++        std::fs::create_dir_all(installed.join(name).parent().unwrap()).unwrap();
++        std::fs::copy(source.join(name), installed.join(name)).unwrap();
++    }
++    let mut app = app_with(&file, false);
++    app.config.plugins_enabled = Some(true);
++    app.config.plugins_active.insert(plugin.id.clone(), true);
++    app.state
++        .approve_plugin(plugin.id.as_str(), &plugin.version, &plugin.permissions);
++    app.receive_plugins(Some(Arc::new(PluginCatalog::load(
++        dir.join("plugins"),
++        &[],
++        || true,
++    ))));
++    let job = app.latex_shared(&file).unwrap().job;
++    assert_eq!(job.pdf, dir.join("main.pdf"));
++    assert!(job.args.iter().any(|v| v == "-synctex=1"));
++    assert_eq!(job.root, file);
++    drop(app);
++    let _ = std::fs::remove_dir_all(dir);
++}
+diff --git a/crates/winc-editor/src/tools/latex.rs b/crates/winc-editor/src/tools/latex.rs
+index 3d22cd03a742f21114fd03da2e726f2e3d40e024..ee0715e179ae389a9f04c4dd7fc662149cd5c6da 100644
+--- a/crates/winc-editor/src/tools/latex.rs
++++ b/crates/winc-editor/src/tools/latex.rs
+@@ -183,33 +183,73 @@ fn is_document(text: &str) -> bool {
+ 
+ /// 返回编译 `file` 时的主文件：`% !TEX root`、`file` 自己，或 `candidates` 中引入它的文档。
+ pub fn root_of(file: &Path, text: &str, candidates: &[(PathBuf, String)]) -> Option<PathBuf> {
+-    let dir = file.parent().unwrap_or(Path::new(""));
+-    if let Some(root) = magic(text, "root") {
+-        return Some(normalize(&dir.join(root)));
++    if let Some(root) = magic_root(file, text) {
++        return Some(root);
+     }
+     if is_document(text) {
+         return Some(file.to_path_buf());
+     }
+     let target = normalize(file);
+-    candidates
++    let by_path: std::collections::HashMap<_, _> = candidates
+         .iter()
+-        .filter(|(path, text)| *path != target && is_document(text))
+-        .find(|(path, text)| {
+-            let base = path.parent().unwrap_or(Path::new(""));
+-            let body = uncommented(text);
+-            ["input", "include", "subfile"]
+-                .iter()
+-                .flat_map(|name| arguments(&body, name))
+-                .any(|arg| {
+-                    let arg = Path::new(arg.trim());
+-                    let with_ext = match arg.extension() {
+-                        Some(_) => arg.to_path_buf(),
+-                        None => arg.with_extension("tex"),
+-                    };
+-                    normalize(&base.join(with_ext)) == target
+-                })
++        .map(|(p, t)| (normalize(p), t.as_str()))
++        .collect();
++    for (path, source) in candidates {
++        if path == &target || !is_document(source) {
++            continue;
++        }
++        let base = path.parent().unwrap_or(Path::new(""));
++        let mut todo = vec![normalize(path)];
++        let mut seen = std::collections::HashSet::new();
++        while let Some(next) = todo.pop() {
++            if next == target {
++                return Some(path.clone());
++            }
++            if !seen.insert(next.clone()) {
++                continue;
++            }
++            if let Some(body) = by_path.get(&next) {
++                todo.extend(inputs(base, body));
++                if let Some(near) = next.parent().filter(|p| *p != base) {
++                    todo.extend(inputs(near, body));
++                }
++            }
++        }
++    }
++    None
++}
++
++/// 主文件注释的目标，支持有空格的引号文件名和省略 .tex 的路径。
++pub fn magic_root(file: &Path, text: &str) -> Option<PathBuf> {
++    let root = magic(text.trim_start_matches('\u{feff}'), "root")?.trim_matches('"');
++    if root.is_empty() {
++        return None;
++    }
++    let mut path = normalize(&file.parent()?.join(root));
++    if path.extension().is_none() {
++        path.set_extension("tex");
++    }
++    Some(path)
++}
++
++/// 收集静态引用的 TeX 文件，忽略注释、宏展开和动态路径。
++pub fn inputs(base: &Path, text: &str) -> Vec<PathBuf> {
++    let body = uncommented(text);
++    ["input", "include", "subfile"]
++        .into_iter()
++        .flat_map(|name| arguments(&body, name))
++        .filter_map(|arg| {
++            let name = arg.trim().trim_matches('"');
++            if name.is_empty() || name.contains(['#', '$', '{', '\\']) {
++                return None;
++            }
++            let mut path = base.join(name);
++            if path.extension().is_none() {
++                path.set_extension("tex");
++            }
++            Some(normalize(&path))
+         })
+-        .map(|(path, _)| path.clone())
++        .collect()
+ }
+ 
+ /// 去掉路径里的 `.` 和 `..`（不访问文件系统）。
+@@ -580,16 +620,16 @@ pub fn compile(
+         }
+     };
+     let mut result = run_step(shell, job, cancel, progress, None);
+-    if result.as_ref().is_none_or(|c| !c.pdf) || cancel.is_cancelled() {
+-        if let Err(e) = backup.restore(job)
+-            && let Some(status) = &mut result
+-        {
+-            status.failure = Some(e.to_string());
+-        }
++    if (result.as_ref().is_none_or(|c| !c.pdf) || cancel.is_cancelled())
++        && let Err(e) = backup.restore(job)
++        && let Some(status) = &mut result
++    {
++        status.failure = Some(e.to_string());
+     }
+     result
+ }
+ 
++#[allow(clippy::disallowed_methods, reason = "编译步骤限本机 TeX 进程和文件")]
+ fn run_step(
+     shell: &Shell,
+     job: &Job,
+@@ -687,6 +727,11 @@ fn run_step(
+     if !named.is_empty() && problems.iter().all(|p| p.file.is_none()) {
+         problems = named;
+     }
++    // 工具失败但未落盘日志时，仍从标准输出中的 file-line-error 定位。
++    if problems.is_empty() && !output.status.success() {
++        let stdout = winc_backend::local::decode_console_output(&output.stdout);
++        problems = self::problems(&stdout, &job.dir);
++    }
+     // 还不知道文件的，是主文件的错误。
+     for problem in &mut problems {
+         problem.file.get_or_insert_with(|| job.root.clone());
+diff --git a/crates/winc-editor/src/tools/latex/sync.rs b/crates/winc-editor/src/tools/latex/sync.rs
+index 2e639e29a7f943ceb5e9292f2e0e316d85513dce..b117a7dc3253cd1ff4f4d1f2e8d4323bf986eefb 100644
+--- a/crates/winc-editor/src/tools/latex/sync.rs
++++ b/crates/winc-editor/src/tools/latex/sync.rs
+@@ -1,4 +1,4 @@
+-//! 与系统 SyncTeX 客户端通信。页码在此处转成从零开始，坐标始终为未旋转的 bp。
++//! 与系统 `SyncTeX` 客户端通信。页码在此处转成从零开始，坐标始终为未旋转的 bp。
+ use super::*;
+ use std::time::Duration;
+ use winc_preview::pdf::PageSize;
+diff --git a/crates/winc-editor/src/tools/latex/tests.rs b/crates/winc-editor/src/tools/latex/tests.rs
+index 12ac5e3664d90dec6259ec0d4f488fe01ff0799b..e2b280fdcff899bd243824af3cdace4966abb764 100644
+--- a/crates/winc-editor/src/tools/latex/tests.rs
++++ b/crates/winc-editor/src/tools/latex/tests.rs
+@@ -103,3 +103,40 @@ fn jobs_write_into_the_output_directory() {
+     assert_eq!(run.program, Path::new("/bin/pdflatex"));
+     assert!(args(&run).contains(&"-output-directory=/cache/latex/paper-1".to_owned()));
+ }
++
++#[test]
++fn latex_graph_follows_nested_inputs_without_looping() {
++    let target = Path::new("/p/part/child.tex");
++    let mut candidates = vec![
++        (
++            PathBuf::from("/p/main.tex"),
++            "\\documentclass{book}\n\\include{chapters/a}".into(),
++        ),
++        (
++            PathBuf::from("/p/chapters/a.tex"),
++            "\\input{chapters/a}% \\input{part/child}".into(),
++        ),
++    ];
++    assert!(root_of(target, "text", &candidates).is_none());
++    candidates[1].1.push_str("\n\\subfile{../part/child}");
++    assert_eq!(
++        root_of(target, "text", &candidates),
++        Some(PathBuf::from("/p/main.tex"))
++    );
++    assert_eq!(
++        magic_root(target, "\u{feff}% !TeX root = \"../my book\""),
++        Some(PathBuf::from("/p/my book.tex"))
++    );
++}
++
++#[test]
++fn latex_error_log_maps_subfile_and_wrapped_line() {
++    let prefix = "./sections/intro.tex:15: ";
++    let first = format!("{}{}", prefix, "X".repeat(79 - prefix.len()));
++    let log = format!("{first}\ncontinued\n! Bad command.\nl.32 test\n");
++    let errors = problems(&log, Path::new("/p"));
++    assert_eq!(errors[0].file, Some(PathBuf::from("/p/sections/intro.tex")));
++    assert_eq!(errors[0].line, Some(15));
++    assert!(errors[0].message.ends_with("continued"));
++    assert_eq!(errors[1].line, Some(32));
++}
+diff --git a/crates/winc-editor/tests/latex.rs b/crates/winc-editor/tests/latex.rs
+index 8693a78e24f222d8d91a4d87011a78a3b2259cb2..68f44eadabdcc17428880a1c0822f86f7c85e16d 100644
+--- a/crates/winc-editor/tests/latex.rs
++++ b/crates/winc-editor/tests/latex.rs
+@@ -1,4 +1,8 @@
+ //! 系统 TeX 集成测试，用生产超时和真实文件系统。
++#![allow(
++    clippy::disallowed_methods,
++    reason = "集成测试在本机临时目录创建 TeX 项目"
++)]
+ use std::fs;
+ use winc_editor::{
+     format::Cancel,
+@@ -80,7 +84,7 @@ fn real_latex_sync_round_trip() {
+     fs::create_dir(project.join("src")).unwrap();
+     let root = project.join("main.tex");
+     let child = project.join("src/chapter.tex");
+-    fs::write(&root,"\\documentclass{article}\n\\begin{document}\nOne\n\\newpage\n\\input{src/chapter}\n\\end{document}\n").unwrap();
++    fs::write(&root,"\\documentclass{article}\n\\begin{document}\nOne\n\\newpage\n\\pdfpageattr{/Rotate 90}\n\\input{src/chapter}\n\\end{document}\n").unwrap();
+     fs::write(
+         &child,
+         "% !TEX root = ../main.tex\nHere is the second page.\n",
+@@ -106,9 +110,13 @@ fn real_latex_sync_round_trip() {
+     assert_eq!(doc.pages().len(), 2);
+     assert_eq!(
+         winc_preview::pdf::rotations(&fs::read(&job.pdf).unwrap()),
+-        vec![0, 0]
++        vec![0, 90]
+     );
+-    let pos = sync::edit(&shell, &project, &job.pdf, hit.page, hit.at, &cancel).unwrap();
++    let size = doc.pages()[hit.page];
++    assert!(size.width > size.height);
++    let display = sync::display(size, 90, hit.at);
++    let point = sync::paper(size, 90, display);
++    let pos = sync::edit(&shell, &project, &job.pdf, hit.page, point, &cancel).unwrap();
+     assert_eq!(pos.path, child);
+     assert_eq!(pos.line, 2);
+     drop(doc);
+diff --git a/latex-enhanced/DEVELOPMENT.md b/latex-enhanced/DEVELOPMENT.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..4efb916e133ba07773bc5401e1c97752287ebe39
+--- /dev/null
++++ b/latex-enhanced/DEVELOPMENT.md
+@@ -0,0 +1,70 @@
++# 开发与复现
++
++## 取得改动
++
++基线为 DEEIX-AI/winc 的 `7a1504cc5889ed073f94dbcb3edd17fbac2dbf90`。交付包中 `source/` 为可直接编译的完整源代码。已有仓库可在包含该基线的本地克隆内导入增量 bundle，还原五次提交及原哈希。请在干净工作区操作。以下命令假设解压目录与克隆在同一级。
++
++```sh
++git bundle verify ../Winc-LaTeX-Enhanced/changes.bundle
++git fetch ../Winc-LaTeX-Enhanced/changes.bundle refs/heads/latex-enhanced
++git switch -c review-latex FETCH_HEAD
++git log -5 --oneline
++```
++
++也可在基线的新分支用 `git am ../Winc-LaTeX-Enhanced.patch` 逐个导入补丁。两种方式择一。`git am` 会生成新的提交哈希。参考项目版本、原有能力和差距见 [AUDIT.md](AUDIT.md)。本实现沿用上游引擎、CPUI 和 PDF 后端，未修改 Cargo 依赖或插件协议。
++
++## 代码路径
++
++下表的路径相对 `crates/`。
++
++| 代码位置 | 负责的工作 |
++|---|---|
++| `winc-config/src/state.rs` | `latex_recipe` 与 `set_latex_recipe` 保存项目选择，继续使用 Winc 的命令授权记录。 |
++| `winc-editor/src/tools/latex/recipe.rs` | `Recipes::read` 读取项目 JSONC，`plan` 解析工具为 `Job` 序列，`Plan::approval` 生成授权内容，`run` 执行并发布。 |
++| `winc-editor/src/tools/latex.rs` | 复用引擎发现、`job`、`process::run_watched`、进度与日志诊断。`root_of`、`magic_root`、`inputs` 负责纯文本解析。 |
++| `winc-app/src/app/preview/latex.rs` | `build_latex`、`latex_saved`、`poll_latex` 管理文档代次、取消、刷新、错误、授权和主文件。`resolve_root` 与 `candidates` 在本机后台读取引用。 |
++| `winc-app/src/app/preview/latex/plugin.rs` | `latex_shared` 优先使用官方命令，其余兼容插件仍可参与。复用 `prepare_plugin_run`、`RunEntry`、终端和后台命令的占用状态。 |
++| `winc-app/src/app/preview/latex/recipes.rs`、`winc-app/src/app/input/context_menu/` | 复用菜单的选择、勾选和文档校验，新增配方操作、定位、配色和适页。 |
++| `winc-editor/src/tools/latex/sync.rs`、`winc-app/src/app/preview/latex/sync.rs` | 直接运行 `synctex`，查询与反查，回退到内存索引。鼠标命中见 `winc-app/src/app/input/mouse/target.rs`。 |
++| `winc-preview/src/pdf/outline.rs`、`winc-preview/src/pdf.rs` | 从现有 PDF 页树提取旋转角。 |
++| `winc-app/src/app/preview/pdf.rs`、`winc-app/src/view/preview/{pdf,latex}.rs` | 渲染请求、图像缓存、阅读位置、页矩形、工具栏及高亮。 |
++| `winc-editor/src/tools/latex/colors.rs`、`winc-i18n/locales/{en-US,zh-CN}/preview.ftl` | 预设和自定义颜色、亮度以及中英文界面文字。 |
++
++## 调度与安全边界
++
++1. 激活预览时，主线程只取得文档快照、插件任务信息、选择和授权记录。`spawn_blocking` 处理项目文件、候选主文件、工具发现和编译。首次发现实际主文件与插件目标不同会回到 UI 重新展开官方命令。已有插件任务运行时读取它的输出。
++2. 原生配方通过现有 `RunConfig` 存放参数，用 `Shell::find` 解析绝对程序路径，逐项替换变量并传给 `Shell::command`。不调用项目的 shell 命令拼接逻辑。项目自定义配方或项目指定输出位置需确认。令牌以项目配置文件为键，包含根文件、最终目录、可执行文件路径、顺序及参数模板。授权返回后重新解析，内容不同会重新询问。批准针对命令而非可执行文件的二进制内容，不能替代操作系统级隔离。
++3. 每个文档至多保留一个运行标志和一个待刷新标志。同一输出目录按锁串行，锁仅在后台持有。切换配方取消旧任务。进度和完成事件附带文档及序号，UI 丢弃过期结果。连续保存合并为一次跟进，不保证不同标签上的独立手动请求合并。进程沿用 Winc 的取消、超时和输出限制。
++4. 增强配方每次使用新的同卷临时目录，中间步骤共享它。退出失败会停止后续步骤，保留日志。成功时检查非空 PDF、文件头和非空压缩索引，先替换索引，后替换 PDF。PDF 替换失败时尝试恢复旧索引。它不是跨文件事务，掉电、文件被外部程序锁定、非约定路径写入等仍可能导致不一致。Winc 模式增量编译前备份已有 PDF 和索引。独立插件进程按原语义执行。
++5. PDF 渲染器线程对位图处理配色。UI 只计算工具栏、命中和高亮。显式定位异步运行，文档、PDF 序号与查询序号都匹配才应用。连续滚动继续使用内存索引。详见 [SYNCTEX.md](SYNCTEX.md) 和 [PREVIEW.md](PREVIEW.md)。
++
++## 多文件与 LSP
++
++- 优先识别文件头 20 行内的 `% !TEX root = ../main.tex`，允许引号、BOM 和省略扩展名。最多跟随 16 层，检测循环，提示无法读取的目标。
++- 其次判断当前文档是否包含 `\documentclass`。再按同目录、上级目录和文件名顺序找候选，静态追踪 `\input{…}`、`\include{…}`、`\subfile{…}`，兼顾主文件及当前章节所在目录。项目内最多向上查看 12 层，单文件模式 3 层。每层枚举至多 4096 项，扫描至多 256 个候选，单文件 1 MiB，累计到 8 MiB 停止继续读。动态宏、多个主文件共享同一章节或超出扫描范围时请写明根指令。
++- 日志优先使用引擎 `-file-line-error`，补读标准错误和失败时的标准输出。问题通过 Winc 的 `open_path_then` 和行列转换导航。错误列表最多展示前 20 条。没有行号的引用警告可在日志查看。
++- TexLab 由官方插件 manifest 的 `languageServers` 声明和 Winc LSP 管理。没有另外启动常驻服务器。可用 `.texlabroot` 作为语言服务的根标记。增强配方的 `outDir` 不会改写 TexLab 的独立设置。
++
++## 验证命令
++
++在仓库根目录执行。第二组依赖本机 TeX 工具、PDF 后端和与 [审查](AUDIT.md) 一致的官方插件仓库。插件测试只在临时目录中构造安装状态。`texlab_smoke.py` 是独立的开发测试，使用 Python 3.8+ 标准库，向 PATH 中的 TexLab 请求示例项目的跨文件定义。
++
++```sh
++cargo fmt --all -- --check
++cargo check --locked -p winc
++cargo clippy --locked -p winc-config -p winc-app -p winc-editor -p winc-preview --no-deps --all-targets -- -D warnings
++cargo test --locked -p winc-config -p winc-app -p winc-editor -p winc-preview --lib -- latex synctex pdf:: snapshot::lsp::plugin
++```
++
++```sh
++export WINC_LATEX_PLUGIN="$(cd ../winc-plugins/plugins/latex && pwd)"
++cargo test --locked -p winc-config -p winc-app -p winc-editor -p winc-preview latex -- --ignored
++python3 latex-enhanced/texlab_smoke.py
++```
++
++如需保留 CPUI 原始离屏截图，先将 `WINC_SNAPSHOT_DIR` 设置为已创建的绝对目录。PowerShell 用 `$env:WINC_LATEX_PLUGIN = (Resolve-Path ..\winc-plugins\plugins\latex).Path`。跨目标检查要求安装相应 Rust 标准库，不会验证链接、系统 API 运行行为或桌面输入。
++
++```sh
++cargo check --locked -p winc --target x86_64-pc-windows-msvc
++cargo check --locked -p winc --target aarch64-apple-darwin
++```
+diff --git a/latex-enhanced/README.md b/latex-enhanced/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..fdcb0b97b1be1071adb5b9f435c9187710c8ca1b
+--- /dev/null
++++ b/latex-enhanced/README.md
+@@ -0,0 +1,53 @@
++# Winc LaTeX Enhanced
++
++这是基于 Winc 0.4.0 开发分支的原生增强版。继续使用已经安装的官方 `winc.latex`，无需替换插件目录、插件清单或用户设置。配方菜单、页面命中、定位高亮和像素处理在 Winc 主程序内实现。当前插件协议没有提供这些内置视图的控制接口，因此需要运行随包的 Winc 或从本分支构建。
++
++## 安装
++
++1. 保留原版 Winc。关闭其所有窗口，避免已有进程接管打开文件的请求。新旧程序可能共用原有 Winc 设置、安装的插件和最近打开的项目。
++2. 让图形桌面的 PATH 能找到 `latexmk`、`pdflatex`、`xelatex`、`lualatex`、`synctex` 和按需安装的 `texlab`。可单独安装需要的引擎。示例用到 LaTeX 的 `xcolor` 包。工具由本机提供。
++3. Linux x86_64 可在解压目录运行下方命令。保留 `winc-pty` 与 `winc` 在同一文件夹。随包的是未签名开发构建，要求 glibc 2.39 或更高版本及可用的 X11 或 Wayland 桌面。其他环境请从源码构建。
++4. 在 Winc 插件管理中确认官方 LaTeX 插件可用。如果使用语言服务，在设置里启用语言服务器，确认 `texlab --version` 能运行。已配置的服务器命令优先，插件保留原有权限提示。
++
++```sh
++cd Winc-LaTeX-Enhanced
++sha256sum -c SHA256SUMS
++./linux-x86_64/winc ./source/latex-enhanced/example
++```
++
++| 系统 | 需要准备的组件 |
++|---|---|
++| Linux | TeX Live、latexmk、poppler-utils 提供的 pdfinfo 与 pdftoppm。Debian 系可选 texlive-latex-extra、texlive-xetex、texlive-luatex。 |
++| macOS | MacTeX 或提供相应命令的 TeX Live。预览使用系统 CoreGraphics。从源码编译还需 Xcode Command Line Tools。 |
++| Windows | TeX Live 或 MiKTeX。使用 latexmk 需有 Perl，增强配方使用 PATH 中的原生 exe。预览用 Windows.Data.Pdf。源码构建使用 MSVC C++ 工具和 Windows SDK。 |
++
++### 从源码构建
++
++在解压包的 `source` 或本分支仓库根目录执行。按上游 `rust-toolchain.toml` 使用 Rust 1.99.1，首次运行 Cargo 需要下载锁定的依赖。运行时不依赖 Python、Node.js 或 WebView。
++
++```sh
++cargo build --locked --release -p winc -p winc-pty
++./target/release/winc ./latex-enhanced/example
++```
++
++PowerShell 启动命令为 `.\target\release\winc.exe .\latex-enhanced\example`。需要发布或完整打包时参见[上游构建说明](../README.zh-CN.md)和[发布说明](../release/README.md)。新功能范围是本机项目。远程运行仍按原有插件和 Winc 的机制处理。
++
++## 用示例走一遍
++
++1. 确保打开的是 [example](example) 这一整个文件夹，以便读取隐藏的 [.winc/latex.json](example/.winc/latex.json)。打开 [parts/details.tex](example/parts/details.tex)，切换到分栏。预览默认使用 Winc 的工具发现逻辑。主文件由子文件首行的 `% !TEX root = ../main.tex` 指定。
++2. 在预览右上角展开 **Winc ▾**，选择 **Two passes**。核对确认框内的主文件、输出目录、可执行文件路径和参数再允许运行。示例会生成 `build/main.pdf`、`build/main.synctex.gz`、`build/main.log`、`build/main.winc.log`。应有两页，第一页的页码引用指向第 2 页。
++3. 把光标放到 `parts/details.tex` 第 4 行的正文，选择 **在 PDF 中定位光标**。预览滚到第二页并标出匹配区域。在第一页的正文上按 Ctrl 单击可返回 `chapters/intro.tex`。macOS 也支持 ⌘ 单击。
++4. 鼠标移到预览右下角。点百分比适宽，点展开图标适页，点半圆图标选 Nord、Sepia、Solarized 或自定义纸色。彩色条形可用来对比保色效果。
++5. 修改章节并保存。预览打开时会按项目选择重新编译。编译期间可从右上角取消。若引擎报告错误，从错误列表选择文件和行号跳转。增强配方保留上一轮成功的 PDF 和索引。
++
++## 使用边界
++
++- 原插件的编译、监视和清理仍以命令目标文件为准。多文件项目请从主文件运行原插件命令，或在章节的增强预览里选配方。监视同一主文件期间，预览优先使用插件输出。切换到增强配方前先在终端用 Ctrl+C 停止监视。
++- 只批准可信项目。新增的项目工具使用逐项参数、Winc 的命令批准记录和直接进程启动。授权不提供系统沙箱。自定义工具须遵守 `%OUTDIR%`，外部脚本及独立的插件命令可能直接改写自己的文件。
++- 移除增强版只需退出并用原版 Winc 启动。项目里的 `.winc/latex.json` 可保留。原插件安装、TeX 工具和原有项目不需要改动。
++
++## 文档索引
++
++[审查和基准提交](AUDIT.md) · [编译配置](RECIPES.md) · [双向定位](SYNCTEX.md) · [预览设置](PREVIEW.md) · [开发和复现](DEVELOPMENT.md) · [测试报告](TEST-REPORT.md)
++
++本分支为非官方修改版。保留 Winc 的 [GPL-3.0-or-later 许可证](../LICENSE)、[版权及第三方声明](../NOTICE)。本次改动日期为 2026-12-29。
+diff --git a/latex-enhanced/TEST-REPORT.md b/latex-enhanced/TEST-REPORT.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..def420511669270bdfbe980ac2f1afae7b36453d
+--- /dev/null
++++ b/latex-enhanced/TEST-REPORT.md
+@@ -0,0 +1,46 @@
++# Winc LaTeX Enhanced 测试报告
++
++**2026-12-29 · Linux x86_64 实测，Windows x86_64 与 macOS ARM64 跨目标检查。** 五个阶段都完成了 `cargo check --locked -p winc` 和相关单元测试。最终代码在本次选择的 Rust 测试范围内通过 **211 个不同的测试，失败 0 个**。结果按测试全名去重，未运行 Winc 全工作区测试。
++
++## 基线与交付形态
++
++Winc 0.4.0 的基线为 `7a1504cc5889ed073f94dbcb3edd17fbac2dbf90`。官方插件仓库为 `cc47daae3ec2344517cf4ce97934c811df752efd`，使用原始 `winc.latex` 1.3.0 清单。增强入口位于 Winc 的原生预览。测试没有修改官方插件、用户设备或远端仓库。参考版本及审查范围见包内 `source/latex-enhanced/AUDIT.md`。提交哈希按顺序列在包内 `COMMITS.txt`。
++
++| 阶段 | 常规 LaTeX 测试通过 | 额外集成测试通过 | 检查重点 |
++|---|---:|---:|---|
++| 1 · 源码审查 | 4 | — | 现有插件共享、主文件、工具输出和解析 |
++| 2 · 编译配方 | 8 | 1 | 原生菜单、用户状态、四种工具、多阶段编译、失败保护 |
++| 3 · 双向定位 | 10 | 3 | CLI、多文件、行框、分栏反查和角度换算 |
++| 4 · 配色与阅读位置 | 13 | 3 | 位图颜色、适页、重编译和滚动恢复 |
++| 5 · 项目和兼容性 | 16 | 5 | 限量扫描、根指令链、官方清单、保存合并、失败后重试授权 |
++
++每行反映当时的累计覆盖，不跨阶段求和。要求本机程序的测试标记为 `#[ignore]`，随后通过 `--ignored` 单独运行。
++
++## 最终验证
++
++- 编译环境为 Debian 13 x86_64，Rust 1.99.1，锁定原 Cargo.lock。TeX Live 2025/dev（Debian），pdfTeX 1.40.26，XeTeX 0.999996，LuaHBTeX 1.18.0，latexmk 4.86，系统 synctex，Poppler 26.05.0，TexLab 5.26.0。
++- 格式检查、`git diff --check` 和对 winc-config、winc-app、winc-editor、winc-preview 的 `cargo clippy --locked --no-deps --all-targets -- -D warnings` 通过。Linux 的 `cargo build --locked -p winc -p winc-pty` 通过。去掉符号后的程序报告 `winc 0.4.0`。版本沿用上游。
++- 相关测试选集通过 29 项，含 16 项常规 LaTeX 测试。系统集成测试另通过 5 项。补跑全部 winc-config 86 项、全部 winc-preview 82 项、winc-editor 的 `tools::shell` 19 项。两组库与相关选集重叠 10 项，共 211 项。
++- 官方仓库 `scripts/validate.py` 验证 51 个插件。自带的独立 LSP 探针在临时会话打开三个示例文件，向已安装的 TexLab 请求 `main.tex` 中的定义，返回 `chapters/intro.tex`。这项检查与 Winc 的 LSP 调度测试分开统计。
++
++| 集成用例 | 观测和断言 |
++|---|---|
++| `real_latex_recipes_keep_last_good_pair` | 在带空格的路径运行 latexmk、pdfLaTeX、XeLaTeX、LuaLaTeX 和自定义两步配方。注入错误后命中第 2 行，PDF 和 SyncTeX 均与成功版本逐字节相同。预先取消的任务不发布输出。 |
++| `real_latex_sync_round_trip` | 从子文件第 2 行第 4 列定位到旋转 90° 的第 2 页。Winc 读取页树、页尺寸并往返转换坐标，`synctex edit` 返回同一子文件第 2 行。单元测试覆盖 0°、90°、180° 和 270°。 |
++| `latex_split_real_preview_and_inverse_click` | 1280 × 820 逻辑像素、2 倍设备比例的 CPUI 离屏分栏。定位高亮后模拟 Ctrl 按下、鼠标按下和松开，光标回到第 5 行。Nord 纸色为 RGB(46,52,64)，配色前后 PDF 字节相同。重编译保持第 2 页、150% 缩放、横向 30 逻辑像素，纵向偏差小于 1 逻辑像素。切到普通 PDF 后白底、100% 且无定位标记。 |
++| `latex_project_recipe_waits_for_approval_and_rechecks_changes` | 从随包示例的子文件打开。批准前无输出目录，批准后两步完成，日志无未定义引用提示。8 次保存合并为 2 次执行。另一章节引入错误后显示 `intro.tex:2` 且上一版 PDF 不变。改动参数后再次出示授权。 |
++| `latex_official_manifest_preserves_commands_and_texlab` | 在临时 Winc 插件目录加载官方清单、图标和本地化。检测三个命令、TexLab 声明、非 shell 方式、PDF 目标和 `-synctex=1` 参数。 |
++
++## 平台和未覆盖项
++
++| 平台 | 已完成 | 未完成 |
++|---|---|---|
++| Linux x86_64 | 本机编译、链接、版本启动、真实 TeX 工具、Poppler、TexLab、CPUI 离屏交互及截图 | 未在有显示器的 X11 或 Wayland 桌面手工操作，未测长时间帧率、超大项目或其他发行版 |
++| Windows x86_64 MSVC | `cargo check --locked -p winc --target x86_64-pc-windows-msvc` | 未链接或运行，Windows.Data.Pdf、文件替换、TeX 路径及多个 DPI 屏幕需真机复测 |
++| macOS ARM64 | `cargo check --locked -p winc --target aarch64-apple-darwin` | 未链接或运行，CoreGraphics、Retina、⌘ 单击及签名需真机复测 |
++
++增强配方的失败保护依赖工具把输出写到约定的临时目录。没有验证外部 watch 直接覆盖输出、掉电恢复、带额外裁切或拼版的 PDF、动态 TeX 宏图、远程项目、所有发行版及插件在线安装流程。仅在离屏界面验证过交互，未做 UI 线程延迟基准。彩色图表保护按通道差判断，低饱和度像素仍可能变色。
++
++## 复测
++
++解压后先读 `source/latex-enhanced/README.md`，再按同目录 `DEVELOPMENT.md` 的命令准备环境。`verification/` 存放最终检查和测试输出、CPUI 截图以及官方插件验证记录。检查普通 PDF 时请在同一窗口先将 TeX 预览设为 Nord 并放大，再打开一份独立 PDF。检查多文件时请从示例子文件定位到第 2 页，再点击第 1 页正文并核对编辑器路径。
+diff --git a/latex-enhanced/example/.gitignore b/latex-enhanced/example/.gitignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..84c048a73cc2e5dd24f807669eb99b0ce3123195
+--- /dev/null
++++ b/latex-enhanced/example/.gitignore
+@@ -0,0 +1 @@
++/build/
+diff --git a/latex-enhanced/example/chapters/intro.tex b/latex-enhanced/example/chapters/intro.tex
+new file mode 100644
+index 0000000000000000000000000000000000000000..47015f4d708be361de3876047e8c8f8df89a74a4
+--- /dev/null
++++ b/latex-enhanced/example/chapters/intro.tex
+@@ -0,0 +1,14 @@
++% !TEX root = ../main.tex
++{\color{sea}\sffamily\bfseries FIELD NOTES \quad / \quad 01}
++\section*{A tide gauge at the pier}
++A floating gauge moves up and down with the tide. At high water its
++height is 3 metres. Six hours later, at low water, it reads 1 metre.
++
++\textcolor{sea}{\rule{0.75\linewidth}{7pt}}\quad 3 m
++
++\textcolor{sun}{\rule{0.25\linewidth}{7pt}}\quad 1 m
++
++The midpoint is 2 metres. The model on page~\pageref{sec:curve}
++describes one complete cycle. Compile twice to resolve this reference.
++\newpage
++\input{parts/details}
+diff --git a/latex-enhanced/example/main.tex b/latex-enhanced/example/main.tex
+new file mode 100644
+index 0000000000000000000000000000000000000000..fee9ee090d8119f01a71f8ec96574a03e4ed96a1
+--- /dev/null
++++ b/latex-enhanced/example/main.tex
+@@ -0,0 +1,9 @@
++\documentclass[11pt]{article}
++\usepackage{xcolor}
++\definecolor{sea}{HTML}{11858A}
++\definecolor{sun}{HTML}{E66B38}
++\setlength{\parindent}{0pt}
++\setlength{\parskip}{0.75em}
++\begin{document}
++\input{chapters/intro}
++\end{document}
+diff --git a/latex-enhanced/example/parts/details.tex b/latex-enhanced/example/parts/details.tex
+new file mode 100644
+index 0000000000000000000000000000000000000000..149f4d0c1d3583e58c52c5fb3f66166fb81cb10b
+--- /dev/null
++++ b/latex-enhanced/example/parts/details.tex
+@@ -0,0 +1,10 @@
++% !TEX root = ../main.tex
++{\color{sun}\sffamily\bfseries FIELD NOTES \quad / \quad 02}
++\section*{A twelve-hour cycle}\label{sec:curve}
++After three hours, the gauge crosses the midpoint on its way down.
++Measure time $t$ in hours from the first high tide. A simple model
++for the height in metres is
++\[
++  h(t)=2+\cos\left(\frac{\pi t}{6}\right).
++\]
++At $t=12$ the float has returned to its starting height.
+diff --git a/latex-enhanced/texlab_smoke.py b/latex-enhanced/texlab_smoke.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f733bcf72e0d9f9c11041316d00e9524c4055a8
+--- /dev/null
++++ b/latex-enhanced/texlab_smoke.py
+@@ -0,0 +1,67 @@
++"""Optional developer probe for the server declared in winc.latex."""
++
++import json
++import subprocess
++import threading
++from pathlib import Path
++
++
++def probe(server):
++    root = Path(__file__).resolve().parent / "example"
++    main = root / "main.tex"
++    child = root / "chapters" / "intro.tex"
++
++    def send(method, params, request=None):
++        message = {"jsonrpc": "2.0", "method": method, "params": params}
++        if request is not None:
++            message["id"] = request
++        body = json.dumps(message).encode()
++        server.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
++        server.stdin.flush()
++
++    def receive(request):
++        while True:
++            headers = {}
++            while line := server.stdout.readline().strip():
++                key, value = line.split(b":", 1)
++                headers[key.lower()] = value.strip()
++            body = json.loads(server.stdout.read(int(headers[b"content-length"])))
++            if body.get("id") == request:
++                if "error" in body:
++                    raise RuntimeError(body["error"])
++                return body["result"]
++
++    send("initialize", {"processId": None, "rootUri": root.as_uri(), "capabilities": {}}, 1)
++    print(receive(1).get("serverInfo"))
++    send("initialized", {})
++    for path in (main, child, root / "parts" / "details.tex"):
++        document = dict(uri=path.as_uri(), languageId="latex", version=1,
++                        text=path.read_text(encoding="utf-8"))
++        send("textDocument/didOpen", {"textDocument": document})
++    lines = main.read_text(encoding="utf-8").splitlines()
++    index = next(i for i, line in enumerate(lines) if "chapters/intro" in line)
++    position = dict(line=index, character=lines[index].index("intro") + 1)
++    send("textDocument/definition",
++         dict(textDocument=dict(uri=main.as_uri()), position=position), 2)
++    result = receive(2)
++    if not result or not any(item.get("uri", "").endswith("/chapters/intro.tex")
++                             for item in (result if isinstance(result, list) else [result])):
++        raise RuntimeError(f"Unexpected definition {result}")
++    print("main.tex -> chapters/intro.tex OK")
++    send("shutdown", None, 3)
++    receive(3)
++    send("exit", None)
++    if server.wait(timeout=5):
++        raise RuntimeError("TexLab shutdown failed")
++
++
++if __name__ == "__main__":
++    with subprocess.Popen(["texlab"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
++        timer = threading.Timer(25, process.kill)
++        timer.start()
++        try:
++            probe(process)
++        finally:
++            timer.cancel()
++            if process.poll() is None:
++                process.kill()
+-- 
+2.56.1
+
